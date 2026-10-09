@@ -1,0 +1,113 @@
+import type { ActionFeedback, AvipeApiDashboard, AvipeApiDetail, AvipeApiList, HomeContext, MonitorData } from "./types";
+
+async function parseJson<T>(response: Response): Promise<T> {
+  if (!response.ok) {
+    throw new Error(`Falha HTTP ${response.status}`);
+  }
+  return response.json() as Promise<T>;
+}
+
+function readCookie(name: string): string {
+  const prefix = `${name}=`;
+  const cookies = document.cookie ? document.cookie.split(";") : [];
+  for (const rawCookie of cookies) {
+    const cookie = rawCookie.trim();
+    if (cookie.startsWith(prefix)) {
+      return decodeURIComponent(cookie.slice(prefix.length));
+    }
+  }
+  return "";
+}
+
+function buildPostHeaders(): HeadersInit {
+  const csrfToken = readCookie("csrftoken");
+  return {
+    "Content-Type": "application/json",
+    ...(csrfToken ? { "X-CSRFToken": csrfToken } : {}),
+  };
+}
+
+export async function fetchHomeContext(): Promise<HomeContext> {
+  const response = await fetch("/api/contexto/", {
+    credentials: "same-origin"
+  });
+  return parseJson<HomeContext>(response);
+}
+
+export async function executeAction(action: string, payload: Record<string, string> = {}): Promise<ActionFeedback> {
+  const response = await fetch("/api/acao/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify({ action, ...payload })
+  });
+  return parseJson<ActionFeedback>(response);
+}
+
+export async function fetchMonitorData(): Promise<MonitorData> {
+  const response = await fetch("/api/monitor/", {
+    credentials: "same-origin"
+  });
+  return parseJson<MonitorData>(response);
+}
+
+export async function saveGitCredential(gitPat: string): Promise<ActionFeedback> {
+  const response = await fetch("/api/credencial/salvar/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify({ git_pat: gitPat })
+  });
+  return parseJson<ActionFeedback>(response);
+}
+
+export async function testGitCredential(): Promise<ActionFeedback> {
+  const response = await fetch("/api/credencial/testar/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders()
+  });
+  return parseJson<ActionFeedback>(response);
+}
+
+export async function saveAzureCredential(payload: Record<string, string>): Promise<ActionFeedback> {
+  const response = await fetch("/api/azure/salvar/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify(payload)
+  });
+  return parseJson<ActionFeedback>(response);
+}
+
+export async function saveRuntimeConfig(payload: Record<string, string | boolean>): Promise<ActionFeedback> {
+  const response = await fetch("/api/config/salvar/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify(payload)
+  });
+  return parseJson<ActionFeedback>(response);
+}
+
+export async function fetchAvipeDashboard(): Promise<AvipeApiDashboard> {
+  const response = await fetch("/api/avipe/dashboard/", {
+    credentials: "same-origin"
+  });
+  return parseJson<AvipeApiDashboard>(response);
+}
+
+export async function fetchAvipeList(query: URLSearchParams): Promise<AvipeApiList> {
+  const suffix = query.toString();
+  const response = await fetch(`/api/avipe/pesquisas/${suffix ? `?${suffix}` : ""}`, {
+    credentials: "same-origin"
+  });
+  return parseJson<AvipeApiList>(response);
+}
+
+export async function fetchAvipeDetail(id: string): Promise<AvipeApiDetail> {
+  const response = await fetch(`/api/avipe/pesquisas/detalhe/?id=${encodeURIComponent(id)}`, {
+    credentials: "same-origin"
+  });
+  return parseJson<AvipeApiDetail>(response);
+}

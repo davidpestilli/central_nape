@@ -1,0 +1,25 @@
+# Checklist de Recriacao em Nova Maquina
+
+- [ ] Criar ou copiar a pasta `NAPE_LOCAL`
+- [ ] Garantir Python 3.11
+- [ ] Garantir acesso ao Azure DevOps
+- [ ] Garantir acesso ao banco local
+- [ ] Garantir acesso ao Azure Key Vault
+- [ ] Configurar `AZURE_TENANT_ID`
+- [ ] Configurar `AZURE_CLIENT_ID`
+- [ ] Configurar `AZURE_CLIENT_SECRET`
+- [ ] Gerar a propria credencial Git no Azure DevOps
+- [ ] Salvar a credencial localmente em `NAPE_AZDO_PAT`
+- [ ] Salvar localmente `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` e `AZURE_CLIENT_SECRET`
+- [ ] Rodar `RECRIACAO\recriar_ambiente_nape_local.bat`
+- [ ] Validar `ATIVOS\VERSAO_ATIVA.txt`
+- [ ] Abrir a central local e testar a credencial Git cadastrada
+- [ ] Rodar `iniciar_nape_local.bat` na versao ajustada
+- [ ] Validar `http://127.0.0.1:5000/health`
+- [ ] Validar painel e worker
+- [ ] Validar `http://127.0.0.1:8787/`
+- [ ] Validar `http://127.0.0.1:8000/health/`
+- [ ] Conferir se `avipe_root_dir` continua apontando para `C:\Users\dpestilli\projetos`
+- [ ] Conferir se o caminho final do painel e `C:\Users\dpestilli\projetos\avipe_painel`
+- [ ] Conferir se `avipe_painel\config.ini` existe para o funcionamento completo do `avipe_painel`
+- [ ] Atualizar memoria, se houver particularidades da nova maquina

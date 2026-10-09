@@ -1,0 +1,24 @@
+{
+  "status": "idle",
+  "version_id": "",
+  "branch_type": "feature",
+  "branch_name": "",
+  "full_branch_name": "",
+  "reason": "",
+  "workspace_path": "",
+  "workspace_path_short": "",
+  "base_commit": "",
+  "selected_files": [],
+  "candidate_files": [],
+  "created_at": "",
+  "running_now": false,
+  "previous_active_info": {},
+  "validation": {
+    "status": "pending",
+    "summary": "A validacao local ainda nao foi executada.",
+    "baseline_source": "",
+    "checks": [],
+    "push_allowed": false
+  },
+  "pushed_at": ""
+}

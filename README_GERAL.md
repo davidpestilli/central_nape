@@ -1,0 +1,249 @@
+# NAPE_LOCAL
+
+Este diretorio e a base de governanca local do projeto NAPE no ambiente do TJSP.
+
+Hoje ele organiza:
+
+- versoes limpas e ajustadas do `nape-api`
+- a central operacional local
+- a documentacao de memoria, operacao e recriacao
+- a integracao local com OTP e AVIPE Painel
+
+## Estado operacional atual
+
+Na sexta-feira, 21 de agosto de 2026, o ambiente local esta organizado assim:
+
+- repositorio governado:
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL`
+- central operacional:
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL\PAINEL_LOCAL`
+- versao ativa do `nape-api`:
+  controlada por `ATIVOS\VERSAO_ATIVA.txt`
+- AVIPE Painel integrado:
+  `C:\Users\dpestilli\projetos\avipe_painel`
+
+Importante:
+
+- o `avipe_painel` nao fica mais dentro de `TJSP_AVIPE`
+- a central local resolve esse caminho a partir de `nape_local.config.json`
+- hoje o valor de `avipe_root_dir` esta em `C:\Users\dpestilli\projetos`
+- por isso, a central procura o painel em `C:\Users\dpestilli\projetos\avipe_painel`
+
+## Objetivo pratico
+
+O `NAPE_LOCAL` foi organizado para:
+
+1. preservar uma copia limpa de cada versao recebida
+2. preservar uma copia ajustada como espelho inicial da base, pronta para novas modificacoes locais
+3. registrar o historico tecnico e operacional das mudancas
+4. verificar de forma padronizada se o `nape-api` local ainda e a versao mais atual
+5. manter a central atual enxuta, sem misturar a interface legada com a aplicacao em uso
+
+## Regra para criacao de branch
+
+Quando houver interesse em evoluir codigo a partir de uma versao local, a branch nao deve nascer da pasta `ajustado` como origem informal.
+
+O fluxo recomendado e:
+
+1. manter a `base` como referencia limpa do que veio do repositorio
+2. manter a `ajustado` como espelho operacional local da `base`
+3. criar branch apenas quando houver intencao de preservar historico de desenvolvimento
+4. fazer a branch nascer do commit da `base` daquela versao
+5. promover para a branch somente as mudancas do `ajustado` que realmente devem virar codigo versionado
+
+Em outras palavras:
+
+- `base` guarda a origem confiavel
+- `ajustado` guarda a adaptacao local
+- `branch` guarda a evolucao que merece continuar existindo como linha de codigo
+
+Essa separacao evita misturar:
+
+- infraestrutura local de execucao
+- correcao funcional
+- experimento temporario
+- mudanca que ainda nao deve entrar no historico
+
+## Estrutura principal
+
+### `VERSOES`
+
+Contem uma pasta para cada versao recebida ou preparada.
+
+Padrao:
+
+`AAAA-MM-DD_<commit-curto>`
+
+Dentro de cada versao:
+
+- `base`
+  copia limpa do `nape-api`, sem adaptacoes locais
+- `ajustado`
+  copia criada a partir da `base`, mantendo a mesma aplicacao e recebendo apenas a infraestrutura local de execucao
+- `branch` ou registro de branch, quando existir
+  linha de desenvolvimento criada a partir do commit da `base`, usada apenas quando uma mudanca local precisa virar historico Git proprio
+- `VERSAO.md`
+  registro resumido daquela versao especifica
+
+### `ATIVOS`
+
+Contem apontamentos rapidos sobre o que esta em uso.
+
+Arquivos principais:
+
+- `VERSAO_ATIVA.txt`
+- `CAMINHOS_UTEIS.md`
+
+### `PAINEL_LOCAL`
+
+Concentra a central operacional.
+
+Estrutura funcional atual:
+
+- `frontend`
+  aplicacao React com Vite, TypeScript e Tailwind
+- `painel`
+  backend Django com APIs e servicos operacionais
+- `central_operacional`
+  configuracao do projeto Django
+- `Legado`
+  frontend Django antigo preservado fora do fluxo principal
+
+### `RECRIACAO`
+
+Contem o material necessario para reconstruir o ambiente em outra maquina ou remontar o ambiente atual.
+
+## Stack atual da central
+
+- frontend principal:
+  React + Vite + TypeScript + Tailwind
+- backend principal:
+  Django como camada de API e integracao operacional
+- integracao operacional:
+  `nape-api` ativo, OTP local e AVIPE Painel
+
+### URLs operacionais
+
+- central React:
+  `http://127.0.0.1:5173/`
+- backend da central:
+  `http://127.0.0.1:8787/`
+- legado Django:
+  `http://127.0.0.1:8787/legado/`
+- AVIPE Painel:
+  `http://127.0.0.1:8000/`
+
+## Atalhos principais
+
+- central atual:
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL\abrir_central_nape_react.bat`
+- verificacao de versao:
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL\verificar_atualizar_nape_local.bat`
+- recriacao de ambiente:
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL\recriar_ambiente_nape_local.bat`
+
+## Fluxo recomendado no dia a dia
+
+Quando comecar um novo dia:
+
+1. abrir a central atual com `abrir_central_nape_react.bat`
+2. conferir a versao ativa mostrada na tela
+3. conferir se as credenciais Git e Azure do usuario estao cadastradas
+4. na aba Rotina diaria, escolher qual canal deseja seguir no dia
+5. executar a rotina diaria
+6. observar a leitura dos canais
+7. decidir se continua na versao atual ou se prepara nova versao
+8. iniciar ou reiniciar o sistema pela central
+9. acompanhar Monitoramento, OTP local e AVIPE Painel pela interface React
+
+## Canais da rotina diaria
+
+A rotina diaria nao compara mais apenas local e remoto.
+
+Ela compara:
+
+- a `main` oficial configurada
+- a branch de trabalho configurada
+- a versao local atualmente ativa
+
+Com isso, a central consegue sugerir melhor o proximo passo:
+
+- seguir trabalhando na versao atual
+- permanecer na `main` mesmo havendo uma branch de homologacao
+- ou preparar uma nova versao baseada na branch de trabalho
+
+Se surgir necessidade de criar uma branch a partir da versao em uso, a decisao deve seguir esta regra:
+
+- se a mudanca for apenas operacional, manter na `ajustado`
+- se a mudanca for evolucao funcional, correcao reutilizavel ou linha de homologacao propria, criar branch a partir da `base`
+
+O canal seguido pela rotina fica salvo em `nape_local.config.json`, no campo `branch`.
+
+## Legado preservado
+
+O frontend Django antigo foi retirado do caminho principal e preservado em:
+
+- `C:\Users\dpestilli\projetos\NAPE_LOCAL\PAINEL_LOCAL\Legado`
+
+Atalho do legado:
+
+- `C:\Users\dpestilli\projetos\NAPE_LOCAL\PAINEL_LOCAL\Legado\abrir_central_nape_legado.bat`
+
+## Arquivos-chave
+
+- [MEMORIA_GERAL.md](C:/Users/dpestilli/projetos/NAPE_LOCAL/MEMORIA_GERAL.md)
+- [GUIA_OPERACAO_DIARIA.md](C:/Users/dpestilli/projetos/NAPE_LOCAL/GUIA_OPERACAO_DIARIA.md)
+- [CHECKLIST_NOVA_VERSAO.md](C:/Users/dpestilli/projetos/NAPE_LOCAL/CHECKLIST_NOVA_VERSAO.md)
+- [ATIVOS/VERSAO_ATIVA.txt](C:/Users/dpestilli/projetos/NAPE_LOCAL/ATIVOS/VERSAO_ATIVA.txt)
+- [RECRIACAO/README_RECRIACAO.md](C:/Users/dpestilli/projetos/NAPE_LOCAL/RECRIACAO/README_RECRIACAO.md)
+
+## Regra final
+
+O `NAPE_LOCAL` continua sendo o registro operacional do projeto local.
+
+A central em uso deve permanecer assim:
+
+- React como interface principal
+- Django como backend operacional
+- legado isolado em `Legado`
+- mudancas importantes sempre documentadas
+
+## Preparo de uma nova versao
+
+Ao baixar uma nova versao, a rotina cria `base` e `ajustado`. A `base` e a referencia Git limpa. A `ajustado` e a copia operacional local.
+
+O `config.ini` da copia ajustada e derivado do `config.hml.ini` da propria versao. Assim sao preservados os parametros de telemetria e tratamento de erro parcial, alem das configuracoes de acesso ao HML. A rotina aplica depois as configuracoes locais e cria a virtualenv.
+
+Uma versao so deve ser ativada quando possuir `config.ini`, `.venv\Scripts\python.exe`, scripts de inicio/parada/status e `VERSAO.md`.
+
+## Criacao e publicacao de codigo
+
+O fluxo de branch possui dois modos:
+
+- criar uma nova branch a partir da `base`;
+- trabalhar em uma branch existente, informando o nome completo, como `codex/telemetria-localizadores-hml`.
+
+Em ambos os modos, a ordem segura e: preparar, revisar o diff, selecionar arquivos de codigo, criar o workspace, subir, validar, criar o commit da selecao e fazer push. O push fica bloqueado sem validacao aprovada e sem commit.
+
+Somente os arquivos selecionados entram no commit. Os scripts locais `iniciar_nape_local.ps1`, `parar_nape_local.ps1` e `status_nape_local.ps1` sao necessarios para execucao, mas nao devem ser publicados com o codigo do bot.
+
+## Baseline da validacao
+
+A validacao inicia temporariamente a versao ajustada que originou o workspace, captura aplicacao, worker e OTP, encerra essa versao e testa a branch. Ao final, a branch volta a ser o ambiente ativo.
+
+## Branch existente
+
+Para adicionar um commit em uma branch existente:
+
+1. selecione a versao correspondente;
+2. escolha `branch existente` no tipo;
+3. informe o nome completo da branch remota;
+4. prepare, crie e valide o workspace;
+5. crie o commit da selecao;
+6. faca o push.
+
+Esse modo faz checkout de `origin/<branch>` e nao cria uma branch remota nova.
+
+## Key Vault e RENAJUD
+
+O `config.ini` nao deve conter segredos em texto aberto. Referencias como `kv:cred-renajud-client-secret` dependem de permissao de leitura no Key Vault configurado. Se a identidade local nao tiver RBAC no cofre HML, deve ser usado o cofre local autorizado, sem copiar segredos manualmente para a versao.

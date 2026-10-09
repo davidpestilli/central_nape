@@ -1,0 +1,19 @@
+Watching for file changes with StatReloader
+C:\Users\dpestilli\projetos\NAPE_LOCAL\PAINEL_LOCAL\painel\views.py changed, reloading.
+Watching for file changes with StatReloader
+Forbidden (Origin checking failed - http://127.0.0.1:5173 does not match any trusted origins.): /api/acao/
+[12/Aug/2026 13:51:37] "POST /api/acao/ HTTP/1.1" 403 2555
+Forbidden (Origin checking failed - http://127.0.0.1:5173 does not match any trusted origins.): /api/acao/
+[12/Aug/2026 13:51:39] "POST /api/acao/ HTTP/1.1" 403 2555
+[12/Aug/2026 13:51:49] "GET /api/contexto/ HTTP/1.1" 200 90899
+[12/Aug/2026 13:51:49] "GET /api/contexto/ HTTP/1.1" 200 90899
+Forbidden (Origin checking failed - http://127.0.0.1:5173 does not match any trusted origins.): /api/acao/
+[12/Aug/2026 13:52:04] "POST /api/acao/ HTTP/1.1" 403 2555
+Forbidden (Origin checking failed - http://127.0.0.1:5173 does not match any trusted origins.): /api/acao/
+[12/Aug/2026 13:52:06] "POST /api/acao/ HTTP/1.1" 403 2555
+[12/Aug/2026 13:52:57] "GET /api/contexto/ HTTP/1.1" 200 91013
+Forbidden (Origin checking failed - http://127.0.0.1:5173 does not match any trusted origins.): /api/acao/
+[12/Aug/2026 13:53:00] "POST /api/acao/ HTTP/1.1" 403 2555
+Forbidden (Origin checking failed - http://127.0.0.1:5173 does not match any trusted origins.): /api/acao/
+[12/Aug/2026 13:53:02] "POST /api/acao/ HTTP/1.1" 403 2555
+[12/Aug/2026 13:53:03] "GET /api/contexto/ HTTP/1.1" 200 90990

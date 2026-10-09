@@ -1,0 +1,4 @@
+VERSAO_ATIVA=2026-10-07_6951eeb
+TIPO=branch
+BRANCH=hotfix/2026-10-07_6951eeb-telemetria-juntada-atrasada
+CAMINHO=C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-07_6951eeb\branches\hotfix__2026-10-07_6951eeb-telemetria-juntada-atrasada\nape-api

@@ -1,0 +1,466 @@
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import {
+  executeAction,
+  fetchHomeContext,
+  fetchMonitorData,
+  saveAzureCredential,
+  saveGitCredential,
+  saveRuntimeConfig,
+  testGitCredential,
+} from "./api";
+import { AppShell } from "./components/shell/AppShell";
+import { BranchingTab } from "./components/tabs/BranchingTab";
+import { ConfigTab } from "./components/tabs/ConfigTab";
+import { MonitorTab } from "./components/tabs/MonitorTab";
+import { OtpTab } from "./components/tabs/OtpTab";
+import { RotinaTab } from "./components/tabs/RotinaTab";
+import { RulesTab } from "./components/tabs/RulesTab";
+import type { AppTab } from "./constants/tabs";
+import type { ActionFeedback, BranchFlowFile, HomeContext, MonitorData, RuntimeSite } from "./types";
+import { getTabFromUrl, setTabInUrl, subscribeToTabUrlChanges } from "./utils/tabRouting";
+
+function App() {
+  const [context, setContext] = useState<HomeContext | null>(null);
+  const [toast, setToast] = useState<ActionFeedback | null>(null);
+  const [monitorData, setMonitorData] = useState<MonitorData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [runningAction, setRunningAction] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<AppTab>(() => getTabFromUrl());
+  const [followBranch, setFollowBranch] = useState("");
+  const [workBranchInput, setWorkBranchInput] = useState("");
+  const [followNewWorkBranch, setFollowNewWorkBranch] = useState(true);
+  const [selectedLocalVersion, setSelectedLocalVersion] = useState("");
+  const [branchVersionId, setBranchVersionId] = useState("");
+  const [branchType, setBranchType] = useState("feature");
+  const [branchShortName, setBranchShortName] = useState("");
+  const [branchReason, setBranchReason] = useState("");
+  const [selectedBranchFiles, setSelectedBranchFiles] = useState<Record<string, boolean>>({});
+  const [gitPat, setGitPat] = useState("");
+  const [azureTenantId, setAzureTenantId] = useState("");
+  const [azureClientId, setAzureClientId] = useState("");
+  const [azureClientSecret, setAzureClientSecret] = useState("");
+  const [siteState, setSiteState] = useState<Record<string, { enabled: boolean; credential: string }>>({});
+  useEffect(() => {
+    void loadContext();
+  }, []);
+
+  useEffect(() => {
+    setTabInUrl(activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
+    return subscribeToTabUrlChanges(setActiveTab);
+  }, []);
+
+  const changeTab = useCallback((tab: AppTab) => {
+    setActiveTab(tab);
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "monitoramento") {
+      return;
+    }
+
+    void refreshMonitor();
+    const timer = window.setInterval(() => {
+      void refreshMonitor();
+    }, 5000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeTab]);
+
+  function primeSiteState(sites: RuntimeSite[]) {
+    const nextState: Record<string, { enabled: boolean; credential: string }> = {};
+    for (const site of sites) {
+      nextState[site.site_name] = {
+        enabled: site.is_enabled,
+        credential: site.credential_value,
+      };
+    }
+    setSiteState(nextState);
+  }
+
+  async function loadContext() {
+    setLoading(true);
+    try {
+      const payload = await fetchHomeContext();
+      setContext(payload);
+      setMonitorData(payload.monitor_data);
+      setFollowBranch(payload.daily_status.selected_follow_branch);
+      setWorkBranchInput(payload.daily_status.work_branch ?? "");
+      setSelectedLocalVersion(payload.daily_status.selected_local_version);
+      setBranchVersionId((current) => current || payload.branch_flow.version_id || payload.version_id);
+      setBranchType(payload.branch_flow.branch_type || "feature");
+      setBranchShortName(payload.branch_flow.branch_name || "");
+      setBranchReason(payload.branch_flow.reason || "");
+      const nextSelection: Record<string, boolean> = {};
+      for (const item of payload.branch_flow.candidate_files) {
+        nextSelection[item.path] = payload.branch_flow.selected_files.some((selected) => selected.path === item.path);
+      }
+      setSelectedBranchFiles(nextSelection);
+      primeSiteState(payload.runtime_config.sites);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function refreshMonitor() {
+    const payload = await fetchMonitorData();
+    setMonitorData(payload);
+  }
+
+  async function handleAction(action: string, payload: Record<string, string> = {}) {
+    setRunningAction(action);
+    try {
+      const result = await executeAction(action, payload);
+      setToast(result);
+      await loadContext();
+    } finally {
+      setRunningAction(null);
+    }
+  }
+
+  const dismissToast = useCallback(() => {
+    setToast(null);
+  }, []);
+
+  async function handleRoutineSubmit(event: FormEvent) {
+    event.preventDefault();
+    await handleAction("verificar_rotina", { follow_branch: followBranch });
+  }
+
+  async function handleActivateLocalVersion(versionId?: string) {
+    const targetVersion = (versionId ?? selectedLocalVersion).trim();
+    if (!targetVersion) {
+      return;
+    }
+    await handleAction("ativar_versao_local", { version_id: targetVersion });
+  }
+
+  async function handleSaveWorkBranch(event: FormEvent) {
+    event.preventDefault();
+    const targetBranch = workBranchInput.trim();
+    if (!targetBranch) {
+      return;
+    }
+    await handleAction("salvar_branch_trabalho", {
+      work_branch: targetBranch,
+      follow_now: followNewWorkBranch ? "true" : "false",
+    });
+  }
+
+  async function handleSaveGitCredential(event: FormEvent) {
+    event.preventDefault();
+    setRunningAction("save_git");
+    try {
+      const result = await saveGitCredential(gitPat);
+      setToast(result);
+      setGitPat("");
+      await loadContext();
+    } finally {
+      setRunningAction(null);
+    }
+  }
+
+  async function handleTestGitCredential() {
+    setRunningAction("test_git");
+    try {
+      const result = await testGitCredential();
+      setToast(result);
+      await loadContext();
+    } finally {
+      setRunningAction(null);
+    }
+  }
+
+  async function handleSaveAzureCredential(event: FormEvent) {
+    event.preventDefault();
+    setRunningAction("save_azure");
+    try {
+      const result = await saveAzureCredential({
+        AZURE_TENANT_ID: azureTenantId,
+        AZURE_CLIENT_ID: azureClientId,
+        AZURE_CLIENT_SECRET: azureClientSecret,
+      });
+      setToast(result);
+      setAzureTenantId("");
+      setAzureClientId("");
+      setAzureClientSecret("");
+      await loadContext();
+    } finally {
+      setRunningAction(null);
+    }
+  }
+
+  async function handleSaveRuntimeConfig(event: FormEvent) {
+    event.preventDefault();
+    if (!context) {
+      return;
+    }
+
+    setRunningAction("save_runtime");
+    try {
+      const payload: Record<string, string | boolean> = {};
+      for (const site of context.runtime_config.sites) {
+        const state = siteState[site.site_name];
+        payload[`site_enabled__${site.site_name}`] = Boolean(state?.enabled);
+        if (site.credential_key) {
+          payload[`credencial__${site.site_name}`] = state?.credential ?? "";
+        }
+      }
+
+      const result = await saveRuntimeConfig(payload);
+      setToast(result);
+      await loadContext();
+    } finally {
+      setRunningAction(null);
+    }
+  }
+
+  function updateSiteEnabled(siteName: string, enabled: boolean) {
+    setSiteState((current) => ({
+      ...current,
+      [siteName]: {
+        enabled,
+        credential: current[siteName]?.credential ?? "",
+      },
+    }));
+  }
+
+  function updateSiteCredential(siteName: string, credential: string) {
+    setSiteState((current) => ({
+      ...current,
+      [siteName]: {
+        enabled: current[siteName]?.enabled ?? false,
+        credential,
+      },
+    }));
+  }
+
+  async function handlePlanBranch(event: FormEvent) {
+    event.preventDefault();
+    await handleAction("preparar_branch_local", {
+      version_id: branchVersionId,
+      branch_type: branchType,
+      branch_name: branchShortName,
+      reason: branchReason,
+    });
+  }
+
+  function toggleBranchFile(path: string, enabled: boolean) {
+    setSelectedBranchFiles((current) => ({
+      ...current,
+      [path]: enabled,
+    }));
+  }
+
+  function buildSelectedBranchFiles(candidateFiles: BranchFlowFile[]) {
+    const byPath = new Map(candidateFiles.map((item) => [item.path, item]));
+    const selected: BranchFlowFile[] = [];
+    for (const [path, enabled] of Object.entries(selectedBranchFiles)) {
+      if (!enabled) {
+        continue;
+      }
+      const item = byPath.get(path);
+      if (item) {
+        selected.push(item);
+      } else {
+        selected.push({
+          path,
+          status: "M",
+          classification: "candidato",
+          include_by_default: true,
+        });
+      }
+    }
+    return selected;
+  }
+
+  function branchSelectionPayload(): Record<string, string> {
+    if (!context) {
+      return {};
+    }
+    return {
+      selected_files: JSON.stringify(
+        buildSelectedBranchFiles(context.branch_flow.candidate_files),
+      ),
+    };
+  }
+
+  async function handleRefreshBranchDiff() {
+    await handleAction("atualizar_diff_branch_local", branchSelectionPayload());
+  }
+
+  async function handleSyncBranchWorkspace() {
+    await handleAction("sincronizar_workspace_branch_local", branchSelectionPayload());
+  }
+
+  async function handleCreateBranch() {
+    if (!context) {
+      return;
+    }
+    const selectedFiles = buildSelectedBranchFiles(context.branch_flow.candidate_files);
+    await handleAction("criar_branch_local", {
+      selected_files: JSON.stringify(selectedFiles),
+    });
+  }
+
+  async function handleValidateBranch() {
+    await handleAction("validar_branch_local");
+  }
+
+  async function handlePushBranch() {
+    await handleAction("fazer_push_branch_local");
+  }
+
+  async function handleCommitBranch() {
+    await handleAction("criar_commit_branch_local", branchSelectionPayload());
+  }
+
+  async function handleToggleBranchRun() {
+    if (!context) {
+      return;
+    }
+    await handleAction(context.branch_flow.running_now ? "parar_branch_local" : "subir_branch_local");
+  }
+
+  if (loading && !context) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-shell px-6">
+        <div className="loading-gear-card">
+          <div className="loading-gear-wrap" aria-hidden="true">
+            <div className="loading-gear loading-gear-outer" />
+            <div className="loading-gear loading-gear-inner" />
+            <div className="loading-gear-core" />
+          </div>
+          <div>
+            <p className="loading-gear-label">Carregando Central do NAPE</p>
+            <p className="loading-gear-subtitle">Preparando ambiente, leitura e atalhos operacionais.</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!context) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-shell px-6">
+        <div className="rounded-xl border border-danger/20 bg-dangerSoft px-8 py-6 shadow-panel">
+          <p className="text-lg text-danger">Nao foi possivel carregar o contexto inicial.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const { daily_status: dailyStatus } = context;
+
+  const workerStatus: "ok" | "warning" | "error" = monitorData?.worker_payload?.executando
+    ? "ok"
+    : monitorData?.worker_ok
+      ? "warning"
+      : "error";
+  const workerText = monitorData?.worker_payload?.executando
+    ? "executando"
+    : monitorData?.worker_ok
+      ? "sem execucao ativa"
+      : "status indisponivel";
+
+  return (
+    <AppShell
+      activeTab={activeTab}
+      onTabChange={changeTab}
+      healthOk={Boolean(monitorData?.health_ok)}
+      workerStatus={workerStatus}
+      workerText={workerText}
+      versionId={context.version_id}
+      branchName={context.branch_flow.full_branch_name || null}
+      toast={toast}
+      onDismissToast={dismissToast}
+    >
+          {activeTab === "rotina" ? (
+            <RotinaTab
+              dailyStatus={dailyStatus}
+              versionId={context.version_id}
+              activePathShort={context.active_path_short}
+              followBranch={followBranch}
+              onFollowBranchChange={setFollowBranch}
+              workBranchInput={workBranchInput}
+              onWorkBranchInputChange={setWorkBranchInput}
+              followNewWorkBranch={followNewWorkBranch}
+              onFollowNewWorkBranchChange={setFollowNewWorkBranch}
+              selectedLocalVersion={selectedLocalVersion}
+              onSelectedLocalVersionChange={setSelectedLocalVersion}
+              runningAction={runningAction}
+              onRoutineSubmit={(event) => void handleRoutineSubmit(event)}
+              onSaveWorkBranch={(event) => void handleSaveWorkBranch(event)}
+              onAction={handleAction}
+              onActivateLocalVersion={(versionId) => void handleActivateLocalVersion(versionId)}
+            />
+          ) : null}
+
+          {activeTab === "branching" ? (
+            <BranchingTab
+              branchFlow={context.branch_flow}
+              branchVersionId={branchVersionId}
+              onBranchVersionIdChange={setBranchVersionId}
+              branchType={branchType}
+              onBranchTypeChange={setBranchType}
+              branchShortName={branchShortName}
+              onBranchShortNameChange={setBranchShortName}
+              branchReason={branchReason}
+              onBranchReasonChange={setBranchReason}
+              selectedBranchFiles={selectedBranchFiles}
+              onToggleBranchFile={toggleBranchFile}
+              runningAction={runningAction}
+              onPlanBranch={(event) => void handlePlanBranch(event)}
+              onClearFlow={() => void handleAction("limpar_fluxo_branch")}
+              onCreateBranch={() => void handleCreateBranch()}
+              onToggleBranchRun={() => void handleToggleBranchRun()}
+              onValidateBranch={() => void handleValidateBranch()}
+              onCommitBranch={() => void handleCommitBranch()}
+              onPushBranch={() => void handlePushBranch()}
+              onRefreshBranchDiff={() => void handleRefreshBranchDiff()}
+              onSyncBranchWorkspace={() => void handleSyncBranchWorkspace()}
+            />
+          ) : null}
+
+          {activeTab === "monitoramento" ? (
+            <MonitorTab monitorData={monitorData} onRefresh={refreshMonitor} />
+          ) : null}
+
+          {activeTab === "regras" ? <RulesTab /> : null}
+
+          {activeTab === "otp" ? (
+            <OtpTab otpUrl={context.otp_url} runningAction={runningAction} onAction={handleAction} />
+          ) : null}
+
+          {activeTab === "configuracao" ? (
+            <ConfigTab
+              runtimeConfig={context.runtime_config}
+              gitCredential={context.git_credential}
+              azureCredentials={context.azure_credentials}
+              siteState={siteState}
+              gitPat={gitPat}
+              azureTenantId={azureTenantId}
+              azureClientId={azureClientId}
+              azureClientSecret={azureClientSecret}
+              runningAction={runningAction}
+              onGitPatChange={setGitPat}
+              onAzureTenantIdChange={setAzureTenantId}
+              onAzureClientIdChange={setAzureClientId}
+              onAzureClientSecretChange={setAzureClientSecret}
+              onSiteEnabledChange={updateSiteEnabled}
+              onSiteCredentialChange={updateSiteCredential}
+              onSaveGitCredential={(event) => void handleSaveGitCredential(event)}
+              onTestGitCredential={() => void handleTestGitCredential()}
+              onSaveAzureCredential={(event) => void handleSaveAzureCredential(event)}
+              onSaveRuntimeConfig={(event) => void handleSaveRuntimeConfig(event)}
+            />
+          ) : null}
+    </AppShell>
+  );
+}
+
+export default App;

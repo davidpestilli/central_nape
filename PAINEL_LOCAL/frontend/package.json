@@ -1,0 +1,29 @@
+{
+  "name": "nape-central-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@xyflow/react": "^12.12.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@esbuild/win32-x64": "file:../../../../Downloads/pacotes-npm/win32-x64-0.18.20.tgz",
+    "@rollup/rollup-win32-x64-msvc": "file:../../../../Downloads/pacotes-npm/rollup-win32-x64-msvc-4.62.4.tgz",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "4.2.1",
+    "autoprefixer": "^10.4.20",
+    "esbuild": "file:../../../../Downloads/pacotes-npm/esbuild-0.18.20.tgz",
+    "postcss": "^8.4.49",
+    "tailwindcss": "3.3.5",
+    "typescript": "^5.6.3",
+    "vite": "4.5.14"
+  }
+}

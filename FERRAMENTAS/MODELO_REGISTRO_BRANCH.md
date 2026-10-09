@@ -1,0 +1,39 @@
+# Modelo de Registro de Branch por Versao
+
+Use este modelo quando uma versao gerar uma branch propria.
+
+## Campos minimos
+
+- versao de origem:
+- tipo da origem: `base` ou `ajustado`
+- decisao aprovada: `criar branch` ou `manter apenas ajustado`
+- motivo:
+- branch de origem remota:
+- commit base completo:
+- branch local criada:
+- tipo da branch: `infra_local`, `feature`, `hotfix`, `homolog`, `experimento`
+- promovido do ajustado: `sim` ou `nao`
+- o que ficou fora da branch:
+- validacao executada:
+- data do registro:
+
+## Regra de preenchimento
+
+O campo `tipo da origem` deve ficar como `base` sempre que a branch tiver sido criada corretamente a partir do commit limpo da versao.
+
+Se houve comparacao com a `ajustado` para reaplicar mudancas, isso deve aparecer apenas em `promovido do ajustado`, e nao como origem da branch.
+
+## Exemplo
+
+- versao de origem: `2026-08-26_e25e62c`
+- tipo da origem: `base`
+- decisao aprovada: `criar branch`
+- motivo: `correcao funcional do fluxo OTP com reaproveitamento futuro`
+- branch de origem remota: `main`
+- commit base completo: `e25e62c606abc9e4c3ca6be8ae5b530ea08675f7`
+- branch local criada: `feature/otp-ajuste-local`
+- tipo da branch: `feature`
+- promovido do ajustado: `sim`
+- o que ficou fora da branch: `scripts locais, caminhos e configuracao de maquina`
+- validacao executada: `subida local, health ok, worker ok, otp aguardando`
+- data do registro: `2026-08-26`

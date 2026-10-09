@@ -1,0 +1,805 @@
+{% extends "painel/base.html" %}
+
+{% block content %}
+<div class="page-shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="eyebrow">NAPE_LOCAL</span>
+            <h1>Central Operacional</h1>
+            <p>Sua base local para começar o dia e decidir o próximo passo com segurança.</p>
+        </div>
+
+        <nav class="nav-tabs">
+            <a href="/?tab=rotina" class="{% if active_tab == 'rotina' %}active{% endif %}">Rotina diária</a>
+            <a href="/?tab=monitoramento" class="{% if active_tab == 'monitoramento' %}active{% endif %}">Monitoramento</a>
+            <a href="/?tab=regras" class="{% if active_tab == 'regras' %}active{% endif %}">Regras do robo</a>
+            <a href="/?tab=configuracao" class="{% if active_tab == 'configuracao' %}active{% endif %}">Configuracao</a>
+            <a href="/?tab=documentos" class="{% if active_tab == 'documentos' %}active{% endif %}">Documentos</a>
+            <a href="/?tab=otp" class="{% if active_tab == 'otp' %}active{% endif %}">OTP local</a>
+            <a href="/?tab=avipe" class="{% if active_tab == 'avipe' %}active{% endif %}">AVIPE painel</a>
+        </nav>
+
+        <div class="sidebar-card">
+            <span class="label">Versão ativa</span>
+            <strong>{{ version_id }}</strong>
+            <p class="path-text" title="{{ active_path }}">{{ active_path_short }}</p>
+        </div>
+    </aside>
+
+    <main class="content">
+        <section class="hero">
+            <div class="hero-copy">
+                <span class="eyebrow">Segunda-feira, 10 de agosto de 2026</span>
+                <h2>Comece o dia por aqui</h2>
+                <p>Primeiro verifique a situação do repositório. Depois decida se continua na versão atual ou se prepara a próxima.</p>
+            </div>
+            <div class="hero-status {% if daily_status.scenario == 'atualizado' %}ok{% elif daily_status.scenario == 'nova_versao' %}warning{% else %}neutral{% endif %}">
+                <span class="label">Leitura atual</span>
+                <strong>{{ daily_status.scenario_title }}</strong>
+                <p>{{ daily_status.scenario_message }}</p>
+            </div>
+        </section>
+
+        {% if last_result %}
+        <section class="feedback {% if last_result.ok %}success{% else %}error{% endif %}">
+            <div>
+                <strong>{{ last_result.title }}</strong>
+                <p>{{ last_result.summary }}</p>
+            </div>
+            {% if last_result.output %}
+            <pre>{{ last_result.output }}</pre>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'rotina' %}
+        <section class="grid two-col">
+            <article class="panel-card spotlight">
+                <div class="card-heading">
+                    <span class="label">Rotina diária</span>
+                    <h3>Primeiro passo do dia</h3>
+                </div>
+                <p>Execute a rotina e então use os botões abaixo para trabalhar na versão ativa.</p>
+                <form method="post" action="{% url 'painel:execute_action' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="verificar_rotina">
+                    <div class="channel-choice">
+                        <label for="follow_branch">Canal que voce quer seguir hoje</label>
+                        <select id="follow_branch" name="follow_branch">
+                            {% for option in daily_status.channel_options %}
+                            <option value="{{ option.value }}" {% if option.value == daily_status.selected_follow_branch %}selected{% endif %}>{{ option.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button class="primary-button" type="submit">Executar rotina diária</button>
+                </form>
+                <div class="action-row">
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="iniciar_sistema">
+                        <button type="submit">Iniciar ou reiniciar sistema</button>
+                    </form>
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="abrir_monitoramento">
+                        <button type="submit">Abrir monitoramento</button>
+                    </form>
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="abrir_otp">
+                        <button type="submit">Abrir OTP</button>
+                    </form>
+                </div>
+            </article>
+
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Recomendacao do dia</span>
+                    <h3>{{ daily_status.recommendation_title }}</h3>
+                </div>
+                <p>{{ daily_status.recommendation_message }}</p>
+                <ul class="check-list clean">
+                    {% for step in daily_status.next_steps %}
+                    <li>{{ step }}</li>
+                    {% endfor %}
+                </ul>
+            </article>
+        </section>
+
+        <section class="panel-card channel-summary">
+            <div class="card-heading">
+                <span class="label">Leitura dos canais</span>
+                <h3>Main, branch de trabalho e versao local</h3>
+            </div>
+            <div class="channel-grid">
+                {% for channel in daily_status.channel_cards %}
+                <article class="channel-card {{ channel.status }}">
+                    <span class="label">{{ channel.role }}</span>
+                    <h3>{{ channel.title }}</h3>
+                    <p class="channel-branch">{{ channel.branch }}</p>
+                    <p>{{ channel.message }}</p>
+                    {% if channel.commit %}
+                    <span class="channel-commit">Commit {{ channel.commit }}</span>
+                    {% endif %}
+                </article>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="grid two-col compact">
+            <article class="panel-card mini">
+                <span class="label">Saúde local</span>
+                <h3>{% if daily_status.health_ok %}Aplicação respondeu{% else %}Aplicação não respondeu{% endif %}</h3>
+                <p>{{ daily_status.health_payload }}</p>
+                <form method="post" action="{% url 'painel:execute_action' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="abrir_health">
+                    <button type="submit">Abrir health</button>
+                </form>
+            </article>
+            <article class="panel-card mini">
+                <span class="label">Ambiente</span>
+                <h3>Recriar estrutura</h3>
+                <p>Use quando precisar remontar ou revalidar a versão ativa local.</p>
+                <form method="post" action="{% url 'painel:execute_action' %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="recriar_ambiente">
+                    <button type="submit">Recriar ambiente</button>
+                </form>
+            </article>
+        </section>
+
+        <section class="panel-card scenario-summary">
+            <div class="card-heading">
+                <span class="label">Cenários do dia</span>
+                <h3>Como interpretar o resultado</h3>
+            </div>
+            <div class="scenario-inline-grid">
+                <div>
+                    <span class="scenario-tag">Cenário 1</span>
+                    <p>Não há versão nova. Você segue direto para o trabalho na versão ativa.</p>
+                </div>
+                <div>
+                    <span class="scenario-tag amber">Cenário 2</span>
+                    <p>Há versão nova, mas hoje você quer continuar na atual antes de migrar.</p>
+                </div>
+                <div>
+                    <span class="scenario-tag blue">Cenário 3</span>
+                    <p>Há versão nova e você quer preparar a migração com teste antes de ativar.</p>
+                </div>
+            </div>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'regras' %}
+        <section class="grid two-col">
+            <article class="panel-card spotlight">
+                <div class="card-heading">
+                    <span class="label">Leitura operacional</span>
+                    <h3>Como o robo decide o que faz</h3>
+                </div>
+                <p>Esta aba resume as regras de negocio encontradas no codigo do TJSP_AVIPE, no config.ini ativo e na documentacao do projeto.</p>
+                <div class="rule-chip-row">
+                    <span class="rule-chip">Config atual: {{ robot_rules.config_path }}</span>
+                    <span class="rule-chip">Sites ativos: {{ robot_rules.enabled_sites|length }}</span>
+                    <span class="rule-chip">Modos de execucao: {{ robot_rules.execution_modes|length }}</span>
+                </div>
+            </article>
+
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Onde estudar</span>
+                    <h3>Pontos certos para evoluir comportamento</h3>
+                </div>
+                <ul class="check-list clean">
+                    {% for item in robot_rules.study_axes %}
+                    <li>{{ item }}</li>
+                    {% endfor %}
+                </ul>
+            </article>
+        </section>
+
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Fluxo principal</span>
+                <h3>Ordem real do processamento</h3>
+            </div>
+            <div class="rule-timeline">
+                {% for step in robot_rules.flow_steps %}
+                <div class="rule-step">
+                    <span class="rule-index">{{ forloop.counter }}</span>
+                    <p>{{ step }}</p>
+                </div>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="grid two-col">
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Modos</span>
+                    <h3>Entradas do robo</h3>
+                </div>
+                <div class="rule-stack">
+                    {% for mode in robot_rules.execution_modes %}
+                    <article class="rule-block">
+                        <strong>{{ mode.name }}</strong>
+                        <code>{{ mode.entrypoint }}</code>
+                        <p>{{ mode.summary }}</p>
+                    </article>
+                    {% endfor %}
+                </div>
+            </article>
+
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Regras de controle</span>
+                    <h3>Filtros e travas do ciclo</h3>
+                </div>
+                <div class="rule-stack">
+                    {% for item in robot_rules.gating_rules %}
+                    <article class="rule-block">
+                        <strong>{{ item.title }}</strong>
+                        <p>{{ item.text }}</p>
+                    </article>
+                    {% endfor %}
+                </div>
+            </article>
+        </section>
+
+        <section class="grid two-col">
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Configuravel hoje</span>
+                    <h3>Pontos que ja mudam o comportamento</h3>
+                </div>
+                <div class="rule-stack">
+                    {% for item in robot_rules.configurable_points %}
+                    <article class="rule-block">
+                        <strong>{{ item.title }}</strong>
+                        <p>{{ item.value }}</p>
+                    </article>
+                    {% endfor %}
+                </div>
+            </article>
+
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Excecoes e alertas</span>
+                    <h3>Situacoes que exigem leitura cuidadosa</h3>
+                </div>
+                <ul class="check-list clean">
+                    {% for item in robot_rules.exceptions %}
+                    <li>{{ item }}</li>
+                    {% endfor %}
+                </ul>
+            </article>
+        </section>
+
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Testes validados</span>
+                <h3>O que ja foi confirmado em execucao real</h3>
+            </div>
+            <div class="rule-stack">
+                {% for test in robot_rules.validated_tests %}
+                <article class="rule-block">
+                    <strong>{{ test.label }}</strong>
+                    <p>{{ test.result }}</p>
+                    <ul class="check-list clean">
+                        {% for detail in test.details %}
+                        <li>{{ detail }}</li>
+                        {% endfor %}
+                    </ul>
+                </article>
+                {% endfor %}
+            </div>
+        </section>
+
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Matriz por site</span>
+                <h3>O que cada modulo faz hoje</h3>
+            </div>
+            <div class="rules-grid">
+                {% for site in robot_rules.site_rules %}
+                <article class="rule-site-card">
+                    <div class="rule-site-head">
+                        <strong>{{ site.site }}</strong>
+                        <span class="scenario-tag {% if site.status == 'nao implementado' %}amber{% elif site.status == 'implementado em modo obitos' %}blue{% endif %}">{{ site.status }}</span>
+                    </div>
+                    <p><strong>Tipo:</strong> {{ site.kind }}</p>
+                    <p><strong>PJ:</strong> {% if site.supports_pj %}sim{% else %}nao{% endif %}</p>
+                    <p>{{ site.rule }}</p>
+                    <p class="muted-callout">{{ site.attention }}</p>
+                </article>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'monitoramento' %}
+        <section class="grid two-col">
+            <article class="panel-card spotlight">
+                <div class="card-heading">
+                    <span class="label">Monitoramento local</span>
+                    <h3>Painel de execucao do sistema ativo</h3>
+                </div>
+                <p>Esta area mostra o que antes ficava dependente do terminal: saude da aplicacao, estado do worker e o fluxo dos ultimos eventos.</p>
+                <div class="action-row">
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="iniciar_sistema">
+                        <button class="primary-button" type="submit">Reiniciar sistema</button>
+                    </form>
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="parar_sistema">
+                        <button type="submit">Parar sistema</button>
+                    </form>
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="abrir_otp">
+                        <button type="submit">Abrir OTP</button>
+                    </form>
+                </div>
+            </article>
+
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Estado atual</span>
+                    <h3>Leitura operacional</h3>
+                </div>
+                <div class="monitor-status-grid">
+                    <div class="status-pill {% if monitor_data.health_ok %}ok{% else %}error{% endif %}">
+                        <strong>Painel AVIPE</strong>
+                        <span>{% if monitor_data.health_ok %}respondendo{% else %}indisponivel{% endif %}</span>
+                    </div>
+                    <div class="status-pill {% if monitor_data.worker_payload.executando %}ok{% elif monitor_data.worker_ok %}warning{% else %}error{% endif %}">
+                        <strong>Worker</strong>
+                        <span>
+                            {% if monitor_data.worker_payload.executando %}
+                                executando
+                            {% elif monitor_data.worker_ok %}
+                                sem execucao ativa
+                            {% else %}
+                                status indisponivel
+                            {% endif %}
+                        </span>
+                    </div>
+                </div>
+                <p class="path-text" title="{{ monitor_data.log_path }}">{{ monitor_data.log_path_short }}</p>
+            </article>
+        </section>
+
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Log compartilhado</span>
+                <h3>Painel interno de leitura do log</h3>
+            </div>
+            <p>A leitura bruta foi mantida. Agora ela convive com uma visao resumida e outra focada em eventos realmente importantes.</p>
+            <div class="monitor-subtabs">
+                <button type="button" class="monitor-subtab active" data-monitor-tab="live">Linhas ao vivo</button>
+                <button type="button" class="monitor-subtab" data-monitor-tab="important">Eventos importantes</button>
+                <button type="button" class="monitor-subtab" data-monitor-tab="summary">Resumo operacional</button>
+            </div>
+            <div class="monitor-toolbar">
+                <button type="button" id="refresh-monitor">Atualizar agora</button>
+                <label class="monitor-filter">
+                    <span>Filtrar</span>
+                    <input type="text" id="monitor-filter-input" placeholder="Ex.: error, otp, renajud">
+                </label>
+            </div>
+            <div class="monitor-pane active" data-monitor-pane="live">
+                <div class="log-viewer" id="log-viewer">
+                    {% for line in monitor_data.lines %}
+                    <div class="log-line {{ line.css_class }}">{{ line.raw }}</div>
+                    {% empty %}
+                    <div class="log-line info">Nenhuma linha de log encontrada ainda.</div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="monitor-pane" data-monitor-pane="important">
+                <div class="important-events" id="important-events">
+                    {% for event in monitor_data.important_events %}
+                    <div class="important-event {{ event.css_class }}">
+                        <span class="important-group">{{ event.group }}</span>
+                        <div class="important-text">{{ event.raw }}</div>
+                    </div>
+                    {% empty %}
+                    <div class="important-event info">Nenhum evento relevante encontrado ainda.</div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="monitor-pane" data-monitor-pane="summary">
+                <div class="summary-grid" id="summary-grid">
+                    {% for item in monitor_data.summary %}
+                    <article class="summary-card {{ item.tone }}">
+                        <span class="label">{{ item.label }}</span>
+                        <p>{{ item.value }}</p>
+                    </article>
+                    {% endfor %}
+                </div>
+            </div>
+        </section>
+
+        <script>
+            (function () {
+                const logViewer = document.getElementById("log-viewer");
+                const importantEvents = document.getElementById("important-events");
+                const summaryGrid = document.getElementById("summary-grid");
+                const refreshButton = document.getElementById("refresh-monitor");
+                const filterInput = document.getElementById("monitor-filter-input");
+                const subtabButtons = Array.from(document.querySelectorAll(".monitor-subtab"));
+                const panes = Array.from(document.querySelectorAll(".monitor-pane"));
+                if (!logViewer || !importantEvents || !summaryGrid || !refreshButton || !filterInput) {
+                    return;
+                }
+
+                function activatePane(tabName) {
+                    subtabButtons.forEach((button) => {
+                        button.classList.toggle("active", button.dataset.monitorTab === tabName);
+                    });
+                    panes.forEach((pane) => {
+                        pane.classList.toggle("active", pane.dataset.monitorPane === tabName);
+                    });
+                }
+
+                function renderLines(lines) {
+                    const filter = filterInput.value.trim().toLowerCase();
+                    const filtered = lines.filter((line) => !filter || line.raw.toLowerCase().includes(filter));
+                    logViewer.innerHTML = filtered.map((line) => `<div class="log-line ${line.css_class}">${line.html}</div>`).join("")
+                        || '<div class="log-line info">Nenhuma linha corresponde ao filtro atual.</div>';
+                    logViewer.scrollTop = logViewer.scrollHeight;
+                }
+
+                function renderImportant(events) {
+                    const filter = filterInput.value.trim().toLowerCase();
+                    const filtered = events.filter((event) => !filter || event.raw.toLowerCase().includes(filter) || event.group.toLowerCase().includes(filter));
+                    importantEvents.innerHTML = filtered.map((event) =>
+                        `<div class="important-event ${event.css_class}"><span class="important-group">${event.group}</span><div class="important-text">${event.html}</div></div>`
+                    ).join("") || '<div class="important-event info">Nenhum evento corresponde ao filtro atual.</div>';
+                }
+
+                function renderSummary(summary) {
+                    summaryGrid.innerHTML = summary.map((item) =>
+                        `<article class="summary-card ${item.tone}"><span class="label">${item.label}</span><p>${item.value}</p></article>`
+                    ).join("");
+                }
+
+                async function refreshMonitor() {
+                    try {
+                        const response = await fetch("{% url 'painel:monitor_data' %}");
+                        const payload = await response.json();
+                        renderLines(payload.lines || []);
+                        renderImportant(payload.important_events || []);
+                        renderSummary(payload.summary || []);
+                    } catch (error) {
+                        logViewer.innerHTML = '<div class="log-line error">Nao foi possivel atualizar o monitoramento agora.</div>';
+                        importantEvents.innerHTML = '<div class="important-event error">Nao foi possivel atualizar os eventos importantes agora.</div>';
+                        summaryGrid.innerHTML = '<article class="summary-card error"><span class="label">Falha</span><p>Nao foi possivel atualizar o resumo operacional agora.</p></article>';
+                    }
+                }
+
+                subtabButtons.forEach((button) => {
+                    button.addEventListener("click", () => activatePane(button.dataset.monitorTab));
+                });
+                refreshButton.addEventListener("click", refreshMonitor);
+                filterInput.addEventListener("input", refreshMonitor);
+                setInterval(refreshMonitor, 5000);
+            })();
+        </script>
+        {% endif %}
+
+        {% if active_tab == 'configuracao' %}
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Arquivo de configuracao em uso</span>
+                <h3>
+                    {% if runtime_config.exists %}
+                        {{ runtime_config.path_label }}
+                    {% else %}
+                        Configuracao nao encontrada
+                    {% endif %}
+                </h3>
+            </div>
+            {% if runtime_config.exists %}
+            <p class="path-text" title="{{ runtime_config.config_path }}">{{ runtime_config.config_path_short }}</p>
+            <p>Hoje, domingo, 9 de agosto de 2026, o ambiente local usa esse arquivo para controlar os sites ativos e as credenciais operacionais. O `config.hml.ini` fica como referencia de homologacao e pipeline.</p>
+            {% else %}
+            <p>A central nao conseguiu localizar o arquivo ativo de configuracao da aplicacao.</p>
+            {% endif %}
+        </section>
+
+        <section class="grid two-col">
+            <article class="panel-card credential-card">
+                <div class="card-heading">
+                    <span class="label">Credencial Git Azure DevOps</span>
+                    <h3>{% if git_credential.is_configured %}Credencial local cadastrada{% else %}Credencial local ainda nao cadastrada{% endif %}</h3>
+                </div>
+                <p>Essa credencial e pessoal. Cada usuario precisa gerar a propria credencial no Azure DevOps e salva-la localmente nesta maquina.</p>
+                <div class="credential-status {% if git_credential.is_configured %}configured{% else %}missing{% endif %}">
+                    <strong>Variavel usada:</strong> {{ git_credential.variable_name }}
+                    <br>
+                    {% if git_credential.is_configured %}
+                        {{ git_credential.masked_value }}
+                    {% else %}
+                        ausente
+                    {% endif %}
+                </div>
+                <form method="post" action="{% url 'painel:save_git_credential' %}" class="credential-form">
+                    {% csrf_token %}
+                    <label for="git_pat">Cole aqui a sua credencial Git do Azure DevOps</label>
+                    <textarea id="git_pat" name="git_pat" rows="4" placeholder="Cole aqui a credencial gerada na tela 'Generate Git Credentials' do Azure DevOps"></textarea>
+                    <div class="action-row">
+                        <button class="primary-button" type="submit">Salvar credencial local</button>
+                    </div>
+                </form>
+                <form method="post" action="{% url 'painel:test_git_credential' %}">
+                    {% csrf_token %}
+                    <button type="submit">Testar credencial atual</button>
+                </form>
+            </article>
+
+            <article class="panel-card credential-card">
+                <div class="card-heading">
+                    <span class="label">Credenciais Azure</span>
+                    <h3>
+                        {% if azure_credentials.all_configured %}
+                            Variaveis Azure cadastradas
+                        {% else %}
+                            Variaveis Azure ainda incompletas
+                        {% endif %}
+                    </h3>
+                </div>
+                <p>Essas credenciais tambem precisam ser informadas pelo usuario ao instalar o sistema em uma nova maquina. Elas ficam salvas localmente no Windows do usuario atual.</p>
+                <div class="azure-status-grid">
+                    {% for item in azure_credentials.items %}
+                    <div class="credential-status {% if item.is_configured %}configured{% else %}missing{% endif %}">
+                        <strong>{{ item.variable_name }}</strong>
+                        <br>
+                        {% if item.is_configured %}
+                            {{ item.masked_value }}
+                        {% else %}
+                            ausente
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <form method="post" action="{% url 'painel:save_azure_credential' %}" class="credential-form">
+                    {% csrf_token %}
+                    <label for="azure_tenant_id">AZURE_TENANT_ID</label>
+                    <input id="azure_tenant_id" name="AZURE_TENANT_ID" type="text" placeholder="Informe o tenant id">
+                    <label for="azure_client_id">AZURE_CLIENT_ID</label>
+                    <input id="azure_client_id" name="AZURE_CLIENT_ID" type="text" placeholder="Informe o client id">
+                    <label for="azure_client_secret">AZURE_CLIENT_SECRET</label>
+                    <textarea id="azure_client_secret" name="AZURE_CLIENT_SECRET" rows="3" placeholder="Informe o client secret"></textarea>
+                    <div class="action-row">
+                        <button class="primary-button" type="submit">Salvar credenciais Azure</button>
+                    </div>
+                </form>
+            </article>
+        </section>
+
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Sites e credenciais</span>
+                <h3>Ativar sites e editar credenciais pelo config.ini</h3>
+            </div>
+            <p>Ative apenas os sites que deseja usar. Quando um site estiver ativo, a caixa de credencial correspondente aparece logo abaixo para edicao.</p>
+            {% if runtime_config.exists %}
+            <form method="post" action="{% url 'painel:save_runtime_config' %}" class="runtime-config-form">
+                {% csrf_token %}
+                <div class="site-toggle-grid">
+                    {% for site in runtime_config.sites %}
+                    <label class="site-toggle-card">
+                        <span class="site-toggle-copy">
+                            <strong>{{ site.site_name }}</strong>
+                            <small>{% if site.credential_key %}credencial {{ site.credential_key }}{% else %}sem credencial dedicada{% endif %}</small>
+                        </span>
+                        <span class="site-switch">
+                            <input type="checkbox" name="site_enabled__{{ site.site_name }}" {% if site.is_enabled %}checked{% endif %}>
+                            <span class="site-slider"></span>
+                        </span>
+                    </label>
+                    {% endfor %}
+                </div>
+
+                <div class="site-credential-grid">
+                    {% for site in runtime_config.sites %}
+                        {% if site.is_enabled and site.credential_key %}
+                        <section class="site-credential-card">
+                            <div class="card-heading">
+                                <span class="label">{{ site.site_name }}</span>
+                                <h3>Credencial editavel</h3>
+                            </div>
+                            <label for="credencial_{{ site.site_name }}">[credenciais] {{ site.credential_key }}</label>
+                            <textarea
+                                id="credencial_{{ site.site_name }}"
+                                name="credencial__{{ site.site_name }}"
+                                rows="3"
+                                placeholder="Exemplo: usuario;senha ou kv:nome-do-segredo"
+                            >{{ site.credential_value }}</textarea>
+                        </section>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+
+                <div class="action-row">
+                    <button class="primary-button" type="submit">Salvar sites e credenciais</button>
+                </div>
+            </form>
+            {% else %}
+            <p>Nao foi possivel abrir o arquivo de configuracao ativo para edicao.</p>
+            {% endif %}
+        </section>
+
+        <section class="panel-card">
+            <div class="card-heading">
+                <span class="label">Quando usar</span>
+                <h3>Configuracao por usuario e por maquina</h3>
+            </div>
+            <ul class="check-list clean">
+                <li>Se um novo usuario for usar o sistema, ele deve cadastrar a propria credencial Git.</li>
+                <li>Se o sistema for instalado em outra maquina, as credenciais Git e Azure precisam ser cadastradas novamente.</li>
+                <li>Esses valores ficam no Windows do usuario atual e nao no repositorio.</li>
+                <li>O arquivo usado no ambiente local e o `config.ini`, salvo na copia ativa da aplicacao, salvo se `AVIPE_CONFIG_PATH` estiver definido.</li>
+            </ul>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'documentos' %}
+        <section class="panel-card document-toolbar">
+            <div class="action-row">
+                <a class="secondary-link" href="#readme-geral">Abrir README Geral</a>
+                <a class="secondary-link" href="#memoria-geral">Abrir Memória Geral</a>
+                <a class="secondary-link" href="#recriacao">Abrir Recriação</a>
+            </div>
+        </section>
+
+        <section class="grid two-col">
+            <article class="panel-card" id="readme-geral">
+                <div class="card-heading">
+                    <span class="label">README Geral</span>
+                    <h3>Visão central do projeto local</h3>
+                </div>
+                <div class="doc-content">{{ readme_html|safe }}</div>
+            </article>
+            <article class="panel-card" id="memoria-geral">
+                <div class="card-heading">
+                    <span class="label">Memória Geral</span>
+                    <h3>Histórico, decisões e contexto</h3>
+                </div>
+                <div class="doc-content">{{ memory_html|safe }}</div>
+            </article>
+        </section>
+
+        <section class="panel-card" id="recriacao">
+            <div class="card-heading">
+                <span class="label">Recriação</span>
+                <h3>Como reconstruir o ambiente</h3>
+            </div>
+            <div class="doc-content">{{ recreation_html|safe }}</div>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'otp' %}
+        <section class="grid two-col">
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">OTP local</span>
+                    <h3>Atalhos do painel OTP</h3>
+                </div>
+                <p>Abra o OTP local a partir daqui e acompanhe rapidamente a operação.</p>
+                <div class="action-row stacked">
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="iniciar_sistema">
+                        <button type="submit">Iniciar sistema ativo</button>
+                    </form>
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="abrir_otp">
+                        <button type="submit">Abrir OTP no navegador</button>
+                    </form>
+                    <a class="secondary-link" href="{{ otp_url }}" target="_blank" rel="noreferrer">Abrir OTP nesta guia</a>
+                </div>
+            </article>
+            <article class="panel-card embed-card">
+                <div class="card-heading">
+                    <span class="label">Pré-visualização</span>
+                    <h3>Painel OTP</h3>
+                </div>
+                <iframe src="{{ otp_url }}" title="OTP local"></iframe>
+            </article>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'avipe' %}
+        <section class="grid two-col">
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">AVIPE painel</span>
+                    <h3>Integracao operacional</h3>
+                </div>
+                <p>O painel AVIPE foi localizado na estrutura prevista pelo proprio projeto e agora pode ser iniciado a partir desta central, reaproveitando o `config.ini` do `TJSP_AVIPE`.</p>
+                <div class="monitor-status-grid">
+                    <div class="status-pill {% if avipe_panel.online %}ok{% elif avipe_panel.venv_exists and avipe_panel.config_exists %}warning{% else %}error{% endif %}">
+                        <strong>Painel AVIPE</strong>
+                        <span>
+                            {% if avipe_panel.online %}
+                                respondendo em {{ avipe_panel.url }}
+                            {% elif avipe_panel.venv_exists and avipe_panel.config_exists %}
+                                pronto para iniciar
+                            {% else %}
+                                dependencias pendentes
+                            {% endif %}
+                        </span>
+                    </div>
+                    <div class="status-pill {% if avipe_panel.venv_exists and avipe_panel.config_exists %}ok{% else %}error{% endif %}">
+                        <strong>Estrutura</strong>
+                        <span>
+                            {% if avipe_panel.venv_exists and avipe_panel.config_exists %}
+                                venv e config.ini encontrados
+                            {% else %}
+                                falta venv ou config.ini
+                            {% endif %}
+                        </span>
+                    </div>
+                </div>
+                <p class="path-text" title="{{ avipe_panel.path }}">{{ avipe_panel.path_short }}</p>
+                <div class="action-row">
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="iniciar_avipe_painel">
+                        <button class="primary-button" type="submit">Iniciar painel AVIPE</button>
+                    </form>
+                    <form method="post" action="{% url 'painel:execute_action' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="abrir_avipe_painel">
+                        <button type="submit">Abrir painel AVIPE</button>
+                    </form>
+                </div>
+                <ul class="check-list">
+                    <li>O painel AVIPE usa a propria virtualenv e sobe em `http://127.0.0.1:8000/`.</li>
+                    <li>Ele continua vinculado ao `TJSP_AVIPE` por meio do `config.ini` da pasta pai.</li>
+                    <li>Se o `config.ini` usar `kv:`, o painel aproveita as mesmas variaveis Azure do Windows.</li>
+                </ul>
+            </article>
+            <article class="panel-card accent-card">
+                <div class="card-heading">
+                    <span class="label">Leitura atual</span>
+                    <h3>Estado do painel AVIPE</h3>
+                </div>
+                <p>{% if avipe_panel.online %}O painel AVIPE esta no ar e pode ser aberto pela central.{% else %}O painel AVIPE ainda nao esta respondendo. Se a estrutura estiver correta, basta iniciar por aqui.{% endif %}</p>
+                <pre>{{ avipe_panel.payload }}</pre>
+            </article>
+        </section>
+        {% endif %}
+
+        {% if active_tab == 'avipe_legacy' %}
+        <section class="grid two-col">
+            <article class="panel-card">
+                <div class="card-heading">
+                    <span class="label">Próxima expansão</span>
+                    <h3>Aba para o AVIPE painel</h3>
+                </div>
+                <p>Esta área já está reservada para quando você clonar e integrar o `avipe_painel` ao mesmo centro operacional.</p>
+                <ul class="check-list">
+                    <li>Clonar o projeto em uma pasta organizada dentro do seu ambiente local.</li>
+                    <li>Definir o comando de inicialização do painel AVIPE.</li>
+                    <li>Ligar esta aba ao novo serviço com os mesmos padrões de botões e status.</li>
+                </ul>
+            </article>
+            <article class="panel-card accent-card">
+                <div class="card-heading">
+                    <span class="label">Direção futura</span>
+                    <h3>Um só ponto de operação</h3>
+                </div>
+                <p>A ideia desta central é concentrar NAPE, OTP, documentação, recriação e, depois, o AVIPE painel no mesmo lugar.</p>
+            </article>
+        </section>
+        {% endif %}
+    </main>
+</div>
+{% endblock %}

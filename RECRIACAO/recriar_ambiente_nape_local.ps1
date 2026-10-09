@@ -1,0 +1,479 @@
+param(
+    [switch] $IniciarAoFinal
+)
+
+$ErrorActionPreference = "Stop"
+
+$recriacaoDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = Split-Path -Parent $recriacaoDir
+$configPath = Join-Path $root "nape_local.config.json"
+$versionsDir = Join-Path $root "VERSOES"
+$ativosDir = Join-Path $root "ATIVOS"
+$ferramentasDir = Join-Path $root "FERRAMENTAS"
+$activeVersionFile = Join-Path $ativosDir "VERSAO_ATIVA.txt"
+$pathsFile = Join-Path $ativosDir "CAMINHOS_UTEIS.md"
+$generalMemoryPath = Join-Path $root "MEMORIA_GERAL.md"
+$overlayRoot = Join-Path $recriacaoDir "MODELO_LOCAL\nape-api-overlay"
+$panelRoot = Join-Path $root "PAINEL_LOCAL"
+$configLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_config.ps1"
+. $configLibPath
+
+function Write-Step {
+    param([string] $Message)
+    Write-Host "[RECRIACAO] $Message"
+}
+
+function Ensure-Dir {
+    param([string] $Path)
+    New-Item -ItemType Directory -Path $Path -Force | Out-Null
+}
+
+function Assert-Path {
+    param(
+        [string] $Path,
+        [string] $Label
+    )
+    if (-not (Test-Path -LiteralPath $Path)) {
+        throw "$Label nao encontrado em '$Path'."
+    }
+}
+
+function Load-Config {
+    Assert-Path -Path $configPath -Label "Arquivo de configuracao"
+    return Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+}
+
+function Assert-AzureEnv {
+    foreach ($required in @("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_CLIENT_SECRET")) {
+        $value = [Environment]::GetEnvironmentVariable($required, "Process")
+        if (-not $value) { $value = [Environment]::GetEnvironmentVariable($required, "User") }
+        if (-not $value) { $value = [Environment]::GetEnvironmentVariable($required, "Machine") }
+        if (-not $value) {
+            throw "A variavel de ambiente $required nao esta definida no Windows."
+        }
+    }
+}
+
+function Get-GitArgsForAuth {
+    param($Config)
+
+    $patVar = [string] $Config.pat_env_var
+    if (-not $patVar) { return @() }
+
+    $pat = [Environment]::GetEnvironmentVariable($patVar, "Process")
+    if (-not $pat) { $pat = [Environment]::GetEnvironmentVariable($patVar, "User") }
+    if (-not $pat) { $pat = [Environment]::GetEnvironmentVariable($patVar, "Machine") }
+    if (-not $pat) {
+        throw "A variavel $patVar nao esta definida no Windows."
+    }
+
+    $username = [string] $Config.pat_username
+    if (-not $username) { $username = "pat" }
+
+    $pair = "{0}:{1}" -f $username, $pat
+    $bytes = [System.Text.Encoding]::ASCII.GetBytes($pair)
+    $header = "AUTHORIZATION: basic {0}" -f [Convert]::ToBase64String($bytes)
+    return @("-c", "http.extraheader=$header")
+}
+
+function Invoke-GitCapture {
+    param([string[]] $Arguments)
+
+    $oldPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = & git @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $oldPreference
+    }
+
+    return [pscustomobject]@{
+        ExitCode = $exitCode
+        Output   = ($output -join [Environment]::NewLine).Trim()
+    }
+}
+
+function Get-RemoteHead {
+    param($Config)
+
+    $gitArgs = @()
+    $gitArgs += Get-GitArgsForAuth -Config $Config
+    $gitArgs += @("ls-remote", [string] $Config.repo_url, ("refs/heads/{0}" -f [string] $Config.branch))
+    $result = Invoke-GitCapture -Arguments $gitArgs
+    if ($result.ExitCode -ne 0) {
+        throw "Nao foi possivel consultar o repositorio remoto.`n$($result.Output)"
+    }
+    return (($result.Output -split "\s+" | Select-Object -First 1).Trim())
+}
+
+function Get-CommitMetadata {
+    param(
+        $Config,
+        [string] $Commit
+    )
+
+    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ("nape-local-clone-" + [guid]::NewGuid().ToString("N"))
+    Ensure-Dir -Path $tempDir
+    try {
+        $cloneArgs = @()
+        $cloneArgs += Get-GitArgsForAuth -Config $Config
+        $cloneArgs += @("clone", "--quiet", "--branch", [string] $Config.branch, "--single-branch", [string] $Config.repo_url, $tempDir)
+        $clone = Invoke-GitCapture -Arguments $cloneArgs
+        if ($clone.ExitCode -ne 0) {
+            throw "Nao foi possivel baixar a copia temporaria do repositorio.`n$($clone.Output)"
+        }
+
+        $show = Invoke-GitCapture -Arguments @("-C", $tempDir, "show", "-s", "--date=iso", "--format=%H%n%cd%n%s", $Commit)
+        if ($show.ExitCode -ne 0) {
+            throw "Nao foi possivel obter metadados do commit remoto.`n$($show.Output)"
+        }
+
+        $parts = $show.Output -split "`r?`n"
+        return [pscustomobject]@{
+            Commit  = $parts[0].Trim()
+            DateIso = $parts[1].Trim()
+            Subject = (($parts | Select-Object -Skip 2) -join " ").Trim()
+        }
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempDir) {
+            Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Clone-BaseVersion {
+    param(
+        $Config,
+        [string] $TargetPath
+    )
+
+    $gitArgs = @()
+    $gitArgs += Get-GitArgsForAuth -Config $Config
+    $gitArgs += @("clone", "--branch", [string] $Config.branch, "--single-branch", [string] $Config.repo_url, $TargetPath)
+    $clone = Invoke-GitCapture -Arguments $gitArgs
+    if ($clone.ExitCode -ne 0) {
+        throw "Nao foi possivel clonar a copia base.`n$($clone.Output)"
+    }
+}
+
+function Copy-DirectoryRobust {
+    param(
+        [string] $SourcePath,
+        [string] $TargetPath
+    )
+    Ensure-Dir -Path $TargetPath
+    $source = $SourcePath.TrimEnd("\")
+    $target = $TargetPath.TrimEnd("\")
+    $cmd = "robocopy `"$source`" `"$target`" /E /R:1 /W:1"
+    cmd /c $cmd | Out-Null
+}
+
+function Apply-LocalRuntimeSupport {
+    param(
+        [string] $OverlayPath,
+        [string] $TargetPath
+    )
+
+    Assert-Path -Path $OverlayPath -Label "Infraestrutura local"
+
+    foreach ($name in @(
+        "iniciar_nape_local.bat",
+        "iniciar_nape_local.ps1",
+        "parar_nape_local.bat",
+        "parar_nape_local.ps1",
+        "reiniciar_nape_local.bat",
+        "status_nape_local.bat",
+        "status_nape_local.ps1"
+    )) {
+        Copy-Item -LiteralPath (Join-Path $OverlayPath $name) -Destination (Join-Path $TargetPath $name) -Force
+    }
+}
+
+function Resolve-Python311 {
+    $preferred = "C:\Users\dpestilli\AppData\Local\Python\pythoncore-3.11-64\python.exe"
+    if (Test-Path -LiteralPath $preferred) { return $preferred }
+
+    $pyCmd = Get-Command py.exe -ErrorAction SilentlyContinue
+    if ($null -ne $pyCmd) {
+        return "py -3.11"
+    }
+
+    throw "Python 3.11 nao foi localizado."
+}
+
+function Ensure-VenvAndRequirements {
+    param([string] $AdjustedRepoPath)
+
+    $venvPath = Join-Path $AdjustedRepoPath ".venv"
+    $requirementsPath = Join-Path $AdjustedRepoPath "requirements.txt"
+    Assert-Path -Path $requirementsPath -Label "requirements.txt"
+
+    if (-not (Test-Path -LiteralPath $venvPath)) {
+        Write-Step "Criando virtualenv Python 3.11..."
+        $py = Resolve-Python311
+        if ($py -eq "py -3.11") {
+            cmd /c "py -3.11 -m venv `"$venvPath`"" | Out-Null
+        } else {
+            & $py -m venv $venvPath
+        }
+    }
+
+    $pythonExe = Join-Path $venvPath "Scripts\python.exe"
+    Assert-Path -Path $pythonExe -Label "Python da virtualenv"
+
+    Write-Step "Instalando dependencias..."
+    & $pythonExe -m pip install -r $requirementsPath | Out-Null
+}
+
+function Ensure-DjangoProjectReady {
+    param(
+        [string] $ProjectRoot,
+        [string] $ProjectLabel
+    )
+
+    $requirementsPath = Join-Path $ProjectRoot "requirements.txt"
+    $managePy = Join-Path $ProjectRoot "manage.py"
+    Assert-Path -Path $requirementsPath -Label "requirements.txt de $ProjectLabel"
+    Assert-Path -Path $managePy -Label "manage.py de $ProjectLabel"
+
+    $venvPath = Join-Path $ProjectRoot ".venv"
+    if (-not (Test-Path -LiteralPath $venvPath)) {
+        Write-Step "Criando virtualenv de $ProjectLabel..."
+        $py = Resolve-Python311
+        if ($py -eq "py -3.11") {
+            cmd /c "py -3.11 -m venv `"$venvPath`"" | Out-Null
+        } else {
+            & $py -m venv $venvPath
+        }
+    }
+
+    $pythonExe = Join-Path $venvPath "Scripts\python.exe"
+    Assert-Path -Path $pythonExe -Label "Python da virtualenv de $ProjectLabel"
+
+    Write-Step "Instalando dependencias de $ProjectLabel..."
+    & $pythonExe -m pip install -r $requirementsPath | Out-Null
+
+    Write-Step "Validando $ProjectLabel..."
+    & $pythonExe $managePy check | Out-Null
+
+    Write-Step "Aplicando migracoes de $ProjectLabel..."
+    & $pythonExe $managePy migrate | Out-Null
+}
+
+function Ensure-AvipePanelLatest {
+    param($Config)
+
+    $avipeRoot = [string] $Config.avipe_root_dir
+    if (-not $avipeRoot) {
+        $avipeRoot = Split-Path -Parent $root
+    }
+    Ensure-Dir -Path $avipeRoot
+
+    $panelRepoUrl = [string] $Config.avipe_panel_repo_url
+    if (-not $panelRepoUrl) {
+        $panelRepoUrl = "https://github.com/davidpestilli/avipe_painel.git"
+    }
+
+    $avipePanelPath = Join-Path $avipeRoot "avipe_painel"
+    $avipeConfigPath = Join-Path $avipeRoot "config.ini"
+
+    if (-not (Test-Path -LiteralPath $avipePanelPath)) {
+        Write-Step "Clonando versao atual do avipe_painel..."
+        $clone = Invoke-GitCapture -Arguments @("clone", $panelRepoUrl, $avipePanelPath)
+        if ($clone.ExitCode -ne 0) {
+            throw "Nao foi possivel clonar o avipe_painel.`n$($clone.Output)"
+        }
+    }
+    elseif (Test-Path -LiteralPath (Join-Path $avipePanelPath ".git")) {
+        $status = Invoke-GitCapture -Arguments @("-C", $avipePanelPath, "status", "--porcelain")
+        if ($status.ExitCode -eq 0 -and -not $status.Output) {
+            Write-Step "Atualizando avipe_painel para a versao mais recente..."
+            $pull = Invoke-GitCapture -Arguments @("-C", $avipePanelPath, "pull", "--ff-only")
+            if ($pull.ExitCode -ne 0) {
+                throw "Nao foi possivel atualizar o avipe_painel.`n$($pull.Output)"
+            }
+        }
+        else {
+            Write-Step "A pasta avipe_painel possui alteracoes locais. A atualizacao automatica foi pulada para preservar o conteudo existente."
+        }
+    }
+
+    Ensure-DjangoProjectReady -ProjectRoot $avipePanelPath -ProjectLabel "AVIPE Painel"
+
+    if (-not (Test-Path -LiteralPath $avipeConfigPath)) {
+        Write-Step "Aviso: avipe_painel\\config.ini ainda nao existe. O avipe_painel foi preparado, mas so funcionara plenamente quando esse config.ini estiver presente."
+    }
+
+    return $avipePanelPath
+}
+
+function Update-ActivePointers {
+    param(
+        [string] $VersionId,
+        [string] $AdjustedPath,
+        [string] $BasePath
+    )
+
+    $activeContent = @"
+VERSAO_ATIVA=$VersionId
+TIPO=ajustado
+CAMINHO=$AdjustedPath
+"@
+    Set-Content -LiteralPath $activeVersionFile -Value $activeContent.Trim() -Encoding ascii
+
+    $pathsContent = @(
+        "# Caminhos Uteis",
+        "",
+        "## Versao ativa atual",
+        "",
+        "- ajustado:",
+        "  ``$AdjustedPath``",
+        "- base:",
+        "  ``$BasePath``",
+        "",
+        "## Comando principal da versao ajustada",
+        "",
+        "- ``iniciar_nape_local.bat``",
+        "",
+        "## Log principal",
+        "",
+        "- ``consultas\data\avipe.log``"
+    ) -join [Environment]::NewLine
+    Set-Content -LiteralPath $pathsFile -Value $pathsContent -Encoding utf8
+}
+
+function Ensure-VersionFile {
+    param(
+        [string] $VersionPath,
+        [string] $VersionId,
+        [string] $Commit,
+        [string] $Branch,
+        [string] $Subject
+    )
+
+    $target = Join-Path $VersionPath "VERSAO.md"
+    if (Test-Path -LiteralPath $target) { return }
+
+    $basePath = Join-Path $VersionPath "base\nape-api"
+    $adjustedPath = Join-Path $VersionPath "ajustado\nape-api"
+    $shortCommit = if ($Commit.Length -ge 7) { $Commit.Substring(0, 7) } else { $Commit }
+    $content = @(
+        "# Versao $VersionId",
+        "",
+        "## Identificacao",
+        "",
+        "- data de registro: $(Get-Date -Format 'yyyy-MM-dd')",
+        "- branch: ``$Branch``",
+        "- commit: ``$Commit``",
+        "- commit curto: ``$shortCommit``",
+        "- mensagem do ultimo commit:",
+        "  ``$Subject``",
+        "",
+        "## Pastas desta versao",
+        "",
+        "- base:",
+        "  ``$basePath``",
+        "- ajustado:",
+        "  ``$adjustedPath``",
+        "",
+        "## Observacao",
+        "",
+        "Esta versao foi preparada pelo fluxo automatizado da pasta ``RECRIACAO``.",
+        "A pasta ``ajustado`` foi recriada como espelho da ``base`` e recebeu apenas a infraestrutura local de execucao."
+    ) -join [Environment]::NewLine
+    Set-Content -LiteralPath $target -Value $content -Encoding utf8
+}
+
+function Append-GeneralMemory {
+    param(
+        [string] $VersionId,
+        [string] $Commit,
+        [string] $Subject
+    )
+    $entry = @(
+        "",
+        "## $(Get-Date -Format 'yyyy-MM-dd') - recriacao automatizada do ambiente",
+        "",
+        "- versao preparada ou revalidada: ``$VersionId``",
+        "- commit remoto identificado: ``$Commit``",
+        "- resumo do commit:",
+        "  ``$Subject``",
+        "- a rotina usada foi ``RECRIACAO\recriar_ambiente_nape_local.bat``",
+        "- a pasta ``ajustado`` foi recriada como espelho da ``base``",
+        "- a central ``PAINEL_LOCAL`` tambem foi preparada/validada",
+        "- o ``avipe_painel`` foi tratado como parte do ambiente completo"
+    ) -join [Environment]::NewLine
+    Add-Content -LiteralPath $generalMemoryPath -Value $entry -Encoding utf8
+}
+
+$config = Load-Config
+Assert-AzureEnv
+Ensure-Dir -Path $versionsDir
+Ensure-Dir -Path $ativosDir
+Ensure-Dir -Path $ferramentasDir
+
+Write-Step "Consultando commit remoto atual do nape-api..."
+$remoteCommit = Get-RemoteHead -Config $config
+$meta = Get-CommitMetadata -Config $config -Commit $remoteCommit
+$versionId = "{0}_{1}" -f (Get-Date -Format "yyyy-MM-dd"), $remoteCommit.Substring(0, 7)
+$versionPath = Join-Path -Path $versionsDir -ChildPath $versionId
+$baseRoot = Join-Path -Path (Join-Path -Path $versionPath -ChildPath "base") -ChildPath ([string] $config.repo_name)
+$adjustedRoot = Join-Path -Path (Join-Path -Path $versionPath -ChildPath "ajustado") -ChildPath ([string] $config.repo_name)
+
+Ensure-Dir -Path (Join-Path -Path $versionPath -ChildPath "base")
+Ensure-Dir -Path (Join-Path -Path $versionPath -ChildPath "ajustado")
+
+if (-not (Test-Path -LiteralPath $baseRoot)) {
+    Write-Step "Baixando copia base da versao $versionId..."
+    Clone-BaseVersion -Config $config -TargetPath $baseRoot
+} else {
+    Write-Step "A copia base da versao $versionId ja existe."
+}
+
+if (-not (Test-Path -LiteralPath $adjustedRoot)) {
+    Write-Step "Criando a copia ajustada como espelho inicial da base..."
+    Copy-DirectoryRobust -SourcePath $baseRoot -TargetPath $adjustedRoot
+} else {
+    Write-Step "A copia ajustada da versao $versionId ja existe."
+}
+
+Write-Step "Reaplicando apenas a infraestrutura local de execucao..."
+Apply-LocalRuntimeSupport -OverlayPath $overlayRoot -TargetPath $adjustedRoot
+
+Write-Step "Gerando config.ini local a partir de config.ini.example..."
+$configResult = Ensure-LocalRuntimeConfig -Config $config -TargetPath $adjustedRoot -OverlayRoot $overlayRoot
+Write-Step "config.ini gerado em: $($configResult.TargetPath) (base: $(Split-Path -Leaf $configResult.SourcePath))"
+
+Ensure-VenvAndRequirements -AdjustedRepoPath $adjustedRoot
+Ensure-DjangoProjectReady -ProjectRoot $panelRoot -ProjectLabel "Central Operacional"
+$avipePanelPath = Ensure-AvipePanelLatest -Config $config
+Ensure-VersionFile -VersionPath $versionPath -VersionId $versionId -Commit $meta.Commit -Branch ([string] $config.branch) -Subject $meta.Subject
+Update-ActivePointers -VersionId $versionId -AdjustedPath $adjustedRoot -BasePath $baseRoot
+Append-GeneralMemory -VersionId $versionId -Commit $meta.Commit -Subject $meta.Subject
+
+Write-Step "Ambiente recriado/preparado com sucesso."
+Write-Host ""
+Write-Host "Versao ativa:"
+Write-Host "  $versionId"
+Write-Host ""
+Write-Host "Copia ajustada:"
+Write-Host "  $adjustedRoot"
+Write-Host ""
+
+Write-Host "Central local:"
+Write-Host "  $panelRoot"
+Write-Host ""
+Write-Host "AVIPE Painel:"
+Write-Host "  $avipePanelPath"
+Write-Host ""
+
+if ($IniciarAoFinal) {
+    $starter = Join-Path $adjustedRoot "iniciar_nape_local.bat"
+    if (Test-Path -LiteralPath $starter) {
+        Write-Step "Iniciando o sistema ao final da recriacao..."
+        cmd /c $starter
+    }
+}
