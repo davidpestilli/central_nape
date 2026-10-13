@@ -430,3 +430,495 @@ Correcao em `main.py`: filtro `COALESCE(juntado, 0) = 0` e resolucao das partes
 antes do UPDATE de juntado em `_marcar_juntado`. Coletor `avipe_painel_sync`:
 localizador de `parte_atualizada` so preenche destino vazio. Detalhes em
 `VERSOES\2026-10-07_6951eeb\VERSAO.md` e `TELEMETRIA_PAINEL_OPERACIONAL.md` secao 5.3.1.
+
+## 2026-10-09 - recriacao automatizada do ambiente
+
+- versao preparada ou revalidada: `2026-10-09_15bf337`
+- commit remoto identificado: `15bf3379152e5a4d7586e4cd6463d32abb930fb6`
+- resumo do commit:
+  `Merged PR 69550: Revert 'fix(mysql): update host and port for eProc database connection'`
+- a rotina usada foi `RECRIACAO\recriar_ambiente_nape_local.bat`
+- a pasta `ajustado` foi recriada como espelho da `base`
+- a central `PAINEL_LOCAL` tambem foi preparada/validada
+- a integracao `avipe_painel` foi pulada porque seu caminho pertence a outro perfil do Windows
+
+## 2026-10-09 - fluxograma da aba "Regras do robo": edicao, layout e fases
+
+Problema relatado: o diagrama React Flow do modo **Enderecos** estava ilegivel.
+Medicao feita nas posicoes fixas de `RulesTab.tsx`: 23 nos ocupavam
+1248 x 2400 px (aspecto 0,52 em retrato) num canvas de ~1038 x 607 px, o que
+forcava o `fitView` a ~0,23 de zoom (titulo de 14 px renderizado com ~3 px).
+O modo Obitos (1533 x 610 px) nao tinha o problema por ser paisagem.
+
+Tres etapas entregues (somente `PAINEL_LOCAL`, sem tocar no `nape-api`):
+
+1. **Modo edicao com persistencia.** Estado padrao "Exibicao"; em "Edicao" o
+   usuario arrasta nos, redimensiona, religa as pontas das conexoes, cria e
+   oculta conexoes, ajusta o tracado com pontos de passagem e usa
+   desfazer/refazer (40 niveis). Os ajustes sao gravados em
+   `ATIVOS/flow_layout_state.json` pelos endpoints `GET /api/fluxo/layout/` e
+   `POST /api/fluxo/layout/salvar/`, com cache em `localStorage`, exportacao e
+   importacao em JSON e "Restaurar padrao". O arquivo guarda apenas o que difere
+   do padrao versionado no codigo.
+2. **Layout reorganizado.** O fluxo de enderecos passou a ser lido em 5 colunas
+   sempre de cima para baixo (1480 x 795 px), com as conexoes que trocam de
+   coluna saindo pela direita e as de retorno ("Novo ciclo", "Reprocessar no
+   proximo ciclo") passando pela base. Zoom do `fitView` subiu de ~0,23 para
+   ~0,72 (~0,9 com "Expandir").
+3. **Fases.** Os nos ganharam `phaseId`. A aba passou a ter tres niveis:
+   "Mapa de fases" (padrao, 7 cartoes em serpente com as conexoes agregadas),
+   "Fase" (somente as etapas da fase escolhida, com nos-sentinela "VEM DE" e
+   "VAI PARA" que levam para a fase vizinha) e "Tudo" (o fluxo completo).
+
+Arquivos: `frontend/src/components/tabs/RulesTab.tsx` (reduzido),
+`frontend/src/components/tabs/flow/*` (novo pacote: dados, layout, editor,
+aresta com pontos de passagem, mapa de fases), `frontend/src/api.ts`,
+`frontend/src/types.ts`, `painel/services.py`, `painel/views.py`, `painel/urls.py`.
+
+Verificacao: `tsc -b` sem erros e conferencia visual por captura de tela nos tres
+niveis. Sem nova dependencia npm (usa `@xyflow/react` 12.12 ja instalado).
+
+### Correcao: conectores compartilhados no mapa de fases
+
+Relato do usuario: no mapa de fases, o mesmo ponto do cartao recebia conexoes
+diferentes (a saida da Fase 1 para a Fase 2 e a volta da Fase 7 para a Fase 1
+caíam no mesmo pino da direita do cartao da Fase 1).
+
+Diagnostico feito por script sobre as posicoes reais: 6 conectores recebiam mais
+de uma conexao e 3 lados misturavam entrada e saida (Fase 1 direita, Fase 5
+esquerda, Fase 7 direita). Correcao: `buildPhaseLinks` passou a reservar um ponto
+exclusivo por conexao, distribuindo os pinos ao longo do lado (entradas primeiro,
+depois saidas). Resultado: Fase 1 direita ficou com entrada em 33% e saida em 67%;
+Fase 5 esquerda com 4 pinos (20/40/60/80%); Fase 7 direita com 3 pinos (25/50/75%).
+
+A mesma classe de problema existia no nivel "Tudo" e foi corrigida nos dois casos:
+`reminder-parts` (a10 para a fila e a25 "Inconsistente") e `petition-result`
+(a28 "Sim" e a29 "Nao") ganharam um conector extra em `EXTRA_HANDLES`
+(`bottom-out` e `right-out`).
+
+### Correcao: cartoes do mapa se moviam sozinhos
+
+Durante a verificacao, as posicoes dos cartoes do mapa mudavam entre o
+carregamento e o autosave, gravando um "layout ajustado" que o usuario nunca fez.
+Causa: o hook montava objetos de no novos a cada render (`renderedMapNodes`) para
+injetar os conectores; o store interno do React Flow readotava esses objetos e
+reposicionava os nos. Correcao: os conectores passaram a ser calculados dentro de
+`buildPhaseMap` e guardados no proprio `data` do no, e o React Flow recebe os
+objetos de estado estaveis. Confirmado por comparacao entre o DOM renderizado
+(posicoes corretas em 9 s) e o arquivo salvo (nenhuma gravacao indevida), tanto no
+mapa quanto em "Tudo".
+
+Observacao: as conexoes do mapa sao derivadas das conexoes reais do fluxo, por
+isso nao sao religaveis a mao (isso faria o diagrama mentir sobre o codigo). Nos
+niveis "Tudo" e "Fase", com o modo Edicao ligado, as pontas das conexoes podem ser
+arrastadas para outro conector normalmente.
+
+### Sentinelas de fase movaveis e texto nas conexoes
+
+Dois pedidos do usuario no nivel "Fase":
+
+1. Os nos-sentinela ("VEM DE" / "VAI PARA") nao podiam ser movidos. Antes eles
+   eram recriados a cada render com posicao calculada a partir da caixa da fase e
+   com `draggable: false`. Agora os sentinelas vivem no estado de nos do hook
+   (`useFlowLayout`) e suas posicoes sao gravadas em `ghosts` no mesmo arquivo de
+   layout. A posicao automatica continua sendo o padrao; o que o usuario arrasta
+   vence. "Restaurar padrao" devolve todos para o lugar automatico. A conexao
+   pontilhada acompanha o cartao, porque sai sempre da alca dele.
+   Os objetos dos sentinelas sao recriados apenas quando a fase em foco ou o
+   conjunto de ligacoes entre fases muda, e nao a cada render: e a mesma
+   precaucao que evitou a deriva de posicao dos cartoes do mapa.
+
+2. Texto das conexoes. Ao clicar em uma conexao (nos niveis "Tudo" e "Fase"),
+   aparece uma faixa contextual na barra de controles com o par origem/destino e
+   os botoes `Sim`, `Nao`, `Custom` (texto livre) e `Limpar`. O texto e gravado em
+   `edges[<id>].label`. No modo "Exibicao" a faixa aparece com o aviso e o atalho
+   para ligar a edicao. A conexao selecionada ganha um realce verde no tracado e
+   no rotulo, para nao haver duvida de qual linha a faixa esta editando.
+
+Optou-se pela faixa na barra (e nao por controles soltos sobre a linha) porque o
+espaco sobre a conexao ja e usado pelo proprio rotulo e pelos pontos de passagem;
+somar mais um controle ali competiria com os dois.
+
+### Correcao: ajustes de sentinela eram descartados no carregamento
+
+`normalizeOverlay` (leitura do arquivo e do cache local) montava o objeto apenas
+com `nodes`, `edges` e `mapNodes`, descartando `ghosts`. Resultado: a posicao
+ajustada de um sentinela nunca era aplicada e o autosave regravava `ghosts` vazio.
+Corrigido incluindo a chave na normalizacao e no saneamento do backend
+(`painel/services.py`). Confirmado por leitura do DOM renderizado (sentinela na
+posicao gravada) e por comparacao do arquivo antes/depois de 8 s (sem regravacao).
+
+### Correcao: sentinelas nao se moviam ao arrastar
+
+O cartao do sentinela ("VEM DE" / "VAI PARA") trazia a classe `nodrag` herdada da
+versao em que ele era apenas informativo. Essa classe e exatamente o que o React
+Flow usa para nao iniciar arraste (`isDraggable = !event.button && (!noDragClassName
+|| !hasSelector(target, ".nodrag", domNode))`, com `noDragClassName` padrao
+`nodrag`). Por isso o rotulo dizia "arraste para mover" e nada acontecia.
+Conferido tambem que `selectable: false` nao bloqueia arraste: `isDraggable` olha
+apenas `node.draggable` / `nodesDraggable`.
+
+Correcao: o cartao virou um `div[role=button]` sem `nodrag`, com cursor de arraste
+no modo Edicao e uma guarda de distancia (se o ponteiro andou mais de 4 px, o
+clique nao navega para a outra fase). Os `nodrag` restantes sao intencionais
+(botao "Abrir etapas desta fase" no mapa e rotulo da conexao).
+
+### Verificacao por mouse real (Chrome DevTools Protocol)
+
+Para nao repetir o erro de validar so por leitura de codigo, os dois recursos
+passaram a ser testados com eventos de mouse de verdade, via
+`--remote-debugging-port` + `Input.dispatchMouseEvent`:
+
+- arraste do sentinela: saiu de `translate(656px, 190px)` para
+  `translate(850px, 320px)`, com deslocamento de tela dx=119 / dy=80 coerente com
+  o zoom, e o autosave gravou `ghosts: {ghost-out-f3: {x: 850, y: 320}}`;
+- recarregamento com `Page.reload`: o sentinela voltou em `translate(850px, 320px)`;
+- texto da conexao: clique no tracado de `a6` abriu a faixa, `Custom` +
+  "Verificar lembrete" + Enter renderizou o texto no diagrama (o rotulo e
+  portalado para `.react-flow__edgelabel-renderer`, nao fica dentro do `<g>` da
+  conexao) e gravou `edges: {a6: {label: "Verificar lembrete"}}`.
+
+Esses roteiros eram temporarios e foram removidos. Para repetir, o caminho e
+subir o Chrome com `--remote-debugging-port=9222` e usar
+`Input.dispatchMouseEvent` / `Page.captureScreenshot` sobre
+`http://127.0.0.1:5173/?tab=regras`.
+
+### Alinhamento entre nos com guias e encaixe exato
+
+Relato do usuario: ao tentar alinhar o cartao do sentinela com um no do fluxo, a
+conexao ficava com um degrau, porque os cartoes tem alturas diferentes e o
+alinhamento pela borda nao zera a diferenca entre os centros (que e o que deixa a
+linha reta). Alem disso o encaixe de grade de 10 px impedia o alinhamento exato:
+a posicao que zera a diferenca de centros nem sempre e multipla de 10.
+
+Solucao: guias de alinhamento com encaixe exato (`flowAlignment.ts` +
+`FlowAlignmentGuides.tsx`). Ao arrastar qualquer no — etapa do fluxo, sentinela ou
+cartao do mapa — o sistema compara centros e bordas com os demais nos. O
+alinhamento de CENTRO tem prioridade, porque e ele que deixa a conexao reta.
+Quando ha coincidencia dentro da folga, aparece uma guia e, ao soltar, a posicao e
+gravada exata (fora da grade), zerando o degrau.
+
+Detalhes que custaram para acertar, e que ficam registrados:
+
+1. A folga precisa ser MAIOR que o passo da grade (10 px). Com folga de 7 px o
+   alinhamento ficava a um pixel de acontecer e nao acontecia.
+2. A middleware `experimental_useOnNodesChangeMiddleware` nao serve para o
+   arraste: `updateNodePositions` ate a aplica, mas o `applyNodeChanges` MUTA o
+   objeto do no no lugar, e o `adoptUserNodes` decide reconstruir o no interno
+   comparando a referencia do objeto (`checkEquality`). Resultado: a posicao
+   ajustada entrava no estado e o no continuava na posicao do arraste.
+3. Por isso o encaixe exato e aplicado AO SOLTAR, criando um objeto de no novo
+   (`setNodePosition`), enquanto durante o arraste apenas exibimos as guias.
+   `onNodeDragStop` recebe os nos arrastados: com mais de um selecionado o
+   encaixe e ignorado, para nao quebrar o conjunto.
+
+Verificacao por mouse real (CDP): sentinela arrastado ate perto do alinhamento,
+guia visivel durante o arraste, e no fim diferenca de centros de 0,05 px, com
+amplitude vertical do tracado de 0,06 px (conexao reta) e posicao gravada
+`{x: -220, y: 416.5}` — note que 416.5 nao e multiplo da grade, ou seja, o
+encaixe exato foi mesmo aplicado. No nivel "Tudo", arrastar o no "cycle" 9 px para
+o lado mostrou 2 guias e devolveu o no exatamente para a coluna alinhada.
+
+### Correcao: ajuste feito pouco antes de trocar de aba era perdido
+
+Relato do usuario: modificar um no pontilhado (sentinela) e trocar de aba fazia a
+posicao voltar; os nos de fluxo pareciam persistir.
+
+Causa: o autosave tem debounce de 900 ms e o cleanup do efeito cancelava o timer
+pendente ao desmontar. Trocar de aba desmonta a `RulesTab`, entao o ajuste nunca
+chegava ao arquivo nem ao cache local, e ao voltar a posicao antiga era recarregada.
+O problema valia para qualquer no, nao so para os sentinelas: quem arrastava um no
+de fluxo e esperava um pouco via a gravacao acontecer, quem saia na hora perdia.
+Reproduzido com mouse real: esperando 2 s antes de trocar de aba a posicao se
+mantinha; trocando na hora, voltava ao valor anterior.
+
+Correcoes em `useFlowLayout.ts`:
+
+1. Ao desmontar, o ajuste pendente e gravado em vez de descartado. A marca de
+   desmonte e definida em um efeito declarado ANTES do efeito de autosave, porque
+   no desmonte os cleanups rodam na ordem de declaracao. Em mudancas normais o
+   timer apenas e reiniciado, sem gravacao extra a cada quadro de arraste.
+2. Em `pagehide`/`beforeunload` (recarregar ou fechar a pagina) o ajuste pendente e
+   gravado no cache local e enviado por `navigator.sendBeacon`, ja que o endpoint e
+   `csrf_exempt` e aceita o corpo JSON sem cabecalhos extras.
+3. Protecao extra: se o projeto nao tem nada gravado mas o navegador tem (gravacao
+   anterior falhou, backend fora do ar), o ajuste local e mantido e reenviado em vez
+   de ser sobrescrito pelo estado vazio do servidor.
+
+Verificacao por mouse real (CDP): no de fluxo arrastado + troca de aba imediata
+manteve; sentinela arrastado + recarga imediata da pagina manteve; e o arquivo
+ficou com os dois ajustes (`nodes: {cycle: {y: 660}}` e
+`ghosts: {ghost-in-f7: {x: -220, y: 170}}`).
+
+### Correcao (causa real): trocar de NIVEL apagava os ajustes dos sentinelas
+
+O relato anterior ("trocar de aba faz a posicao voltar") tinha uma causa diferente
+da que eu corrigi antes. A evidencia estava no proprio arquivo do projeto: ele
+havia sido gravado com TUDO VAZIO (`ghosts: {}`), ou seja, algo APAGOU o ajuste em
+vez de perde-lo.
+
+Causa: a posicao ajustada dos sentinelas era DERIVADA dos proprios nos-sentinela.
+Quando o nivel deixa de ser "Fase" (troca para "Mapa de fases" ou "Tudo"), esses
+nos saem da lista de nos; sem eles, a derivacao resultava vazia e a versao vazia
+era gravada por cima da boa no arquivo e no cache. O `ghostBase` (que vem do
+arquivo/cache) nao era atualizado com o que o usuario fazia na sessao, entao nao
+segurava nada.
+
+Reproduzido com mouse real: arrastar o sentinela em Fase/f1 gravava
+`{ghost-in-f7: {x: -180, y: 200}}`; clicar em "Tudo" SEM MEXER EM NADA levava o
+arquivo e o cache para `{}`; voltar para Fase/f1 mostrava o sentinela na posicao
+automatica. Exatamente o sintoma relatado.
+
+Correcao em `useFlowLayout.ts`: a posicao do sentinela passa a ser fixada NA
+ORIGEM da mudanca (`rememberGhostPosition`), chamada pelo `onNodesChange` (arraste,
+a cada quadro) e pelo `setNodePosition` (encaixe de alinhamento ao soltar). O
+ajuste deixa de depender de o no continuar na lista, e sobrevive a troca de nivel,
+de fase, de aba, de recarga e de pagina. Quando o sentinela volta para a posicao
+automatica, a entrada e removida (nao fica sujeira no arquivo).
+
+As duas correcoes anteriores continuam valendo e sao complementares: gravar o
+ajuste pendente ao desmontar a aba (senao trocar de aba logo apos arrastar perde a
+gravacao) e o reenvio quando o projeto esta vazio mas o navegador tem ajuste.
+
+Verificacao por mouse real (jornada completa): editar os dois sentinelas em
+Fase/f1 -> trocar para "Tudo" e voltar (manteve os dois) -> trocar de aba e voltar
+(manteve) -> recarregar a pagina (manteve) -> "Restaurar padrao" (limpou o arquivo
+E devolveu os sentinelas para a posicao automatica). Testado tambem o cenario de
+gravacao que falhou: com o arquivo do projeto ausente e o cache local com ajuste,
+o sentinela voltou na posicao ajustada e o arquivo foi reconstruido a partir do
+cache.
+
+Observacao: o ajuste que o usuario tinha feito antes desta correcao foi perdido de
+fato (o cache local foi sobrescrito pelo mesmo defeito). Nao ha copia a recuperar.
+
+### Correcao: a conexao do sentinela ganhava degrau no modo exibicao
+
+Relato do usuario: no modo edicao as conexoes dos sentinelas ficam retas, mas ao
+voltar para o modo exibicao o degrau reaparece.
+
+Causa: o cartao do sentinela mostrava a linha "arraste para mover" apenas no modo
+edicao, o que mudava a ALTURA do cartao e, com ela, a posicao da alca (que fica a
+50% da altura). Medido com o app rodando: altura 48,36 px em edicao contra
+36,56 px em exibicao — 11,8 px de diferenca, ou seja 5,9 px de deslocamento no
+centro da alca. O alinhamento feito em edicao deixava de valer em exibicao.
+
+Correcao em `OperationNodeView.tsx`: a dica passou a ocupar o layout sempre,
+ficando apenas invisivel (`invisible`) fora do modo edicao. A altura do cartao
+virou a mesma nos dois modos.
+
+Verificacao por mouse real (CDP): alinhar o sentinela em edicao (diferenca de
+centros 0,05 px e degrau do tracado 0,06 px) e trocar para exibicao manteve os
+mesmos 0,05 px / 0,06 px, com a altura do cartao em 48,36 px nos dois modos.
+Confirmado tambem por captura de tela no modo exibicao.
+
+Licao registrada: qualquer conteudo que apareca ou suma conforme o modo altera a
+altura do no e, portanto, a posicao das alcas — o que desfaz alinhamentos. Vale o
+mesmo para os cartoes de fase, que tem a mesma estrutura.
+
+### Texto nas conexoes derivadas (as pontilhadas dos sentinelas)
+
+Pedido do usuario: no modo edicao, as conexoes entre um no de fluxo e um no
+pontilhado nao eram editaveis; no minimo precisavam receber texto (exemplo: a
+conexao de "Ha partes para processar?" para "VAI PARA Fechamento e ciclo" precisa
+do texto "Nao").
+
+Duas coisas foram feitas:
+
+1. A conexao derivada passou a HERDAR o texto da conexao real que ela representa.
+   Cada pontilhada corresponde exatamente a uma conexao do fluxo que atravessa a
+   fronteira da fase (a do exemplo e a `a7`, `has-processes -> pending-check`, que
+   ja tem o rotulo "Nao" no codigo). Antes esse texto simplesmente nao era levado
+   para a pontilhada. Agora as conexoes de fronteira mostram a condicao do desvio
+   ("Sim", "Nao", "Inconsistente", "Novo ciclo") sem trabalho extra.
+2. A pontilhada ficou selecionavel, entao clicar nela abre a faixa de texto da
+   barra de controles. Editar ali grava na conexao REAL (`setEdgeLabel` traduz
+   `ghost-edge-out-a7` para `a7`), de modo que o texto e o mesmo nos dois niveis —
+   uma fonte unica de verdade, em vez de dois textos diferentes para a mesma
+   ligacao. Os controles de ponto de passagem nao aparecem na pontilhada, porque o
+   tracado dela e recalculado a cada render.
+
+Verificacao por mouse real (CDP), na fase "Leitura e documentos": antes de
+qualquer clique as pontilhadas ja mostravam "Sim", "Nao", "Nao" e "Inconsistente";
+clicar na pontilhada `ghost-edge-out-a7` abriu a faixa com o par
+"Ha partes para processar? -> Fechamento e ciclo"; `Custom` + "Nao (para a Fase 7)"
++ Enter renderizou o texto no sub-fluxo e gravou
+`edges: {a7: {label: "Nao (para a Fase 7)"}}`; no nivel "Tudo" a conexao `a7`
+apareceu com o mesmo texto.
+
+### Conectores nos quatro lados do sentinela e escolha do lado
+
+Pedido do usuario: (1) as conexoes pontilhadas nao podiam ser movidas do conector
+onde estavam acopladas e (2) o no pontilhado precisava de conectores em cada lado
+da caixa, nao apenas em um.
+
+Feito:
+
+- O cartao-sentinela passou a ter um conector nos QUATRO lados, no papel que lhe
+  cabe: o "VEM DE" emite a linha (source) e o "VAI PARA" recebe (target).
+- A escolha automatica do lado agora olha para onde esta a etapa ligada (antes era
+  sempre direita/esquerda), e conexoes diferentes do mesmo sentinela nao caem no
+  mesmo pino: a primeira fica no lado virado para a etapa, as demais usam os lados
+  que sobram.
+- A escolha do usuario e gravada em `ghostEdges` no arquivo de layout, por conexao
+  (`{"ghost-edge-in-a24": {"sourceHandle": "top"}}`).
+- A conexao derivada ficou reconectavel: arrastar a ponta para outro conector
+  funciona nos lados esquerdo, direito e inferior.
+- Como o arraste NAO acerta o lado de cima (ver abaixo), a barra de controles
+  ganhou botoes de lado (`LADO ← ↑ → ↓`) quando a conexao selecionada e derivada.
+  Por eles a escolha e direta, visivel e vale para os quatro lados.
+
+Limitacao registrada: ao arrastar a ponta ate o conector de CIMA, o React Flow nao
+resolve o alvo. Investiguei no codigo da biblioteca e por medicao no navegador: os
+quatro conectores existem no DOM com as classes e atributos corretos
+(`data-handleid`, `data-handlepos`, classe `source`, `connectable`,
+`connectableend`), o proprio tracado desenhado a partir do conector de cima fica
+correto (logo os limites internos o conhecem) e `document.elementFromPoint`
+devolve o proprio conector. Mesmo assim `getClosestHandle`/`isValidHandle` nao o
+aceitam durante o arraste, em nenhum deslocamento de -30 a +40 px ao redor. E
+especifico do lado de cima: esquerda, direita e base funcionam. Preferi entregar a
+escolha por botoes, que e confiavel e ainda mais descobrivel, a continuar
+escavando a biblioteca.
+
+Verificacao por mouse real (CDP): clicar no meio da conexao derivada seleciona e
+abre a faixa; os botoes ← ↑ → ↓ gravaram `sourceHandle` left, top, right e bottom,
+e o inicio do tracado acompanhou cada um (x=-229 na esquerda, y=56 no topo, x=-16
+na direita, y=127 na base). O arraste da ponta persistiu para left, right e bottom.
+
+### Refatoracao: sentinelas deixaram de ser "derivados" e viraram nos e conexoes comuns
+
+Pedido do usuario, depois de varios defeitos nos componentes pontilhados: "em vez de
+continuar modificando a conexao pontilhada, que foi criada com uma logica muito
+particular, por que nao fazemos que as conexoes pontilhadas sejam simplesmente
+conexoes normais so que pontilhadas?".
+
+Ele estava certo, e a evidencia estava nesta propria memoria: os DOIS defeitos
+graves da sessao (cartoes que se moviam sozinhos e o ajuste dos sentinelas apagado
+ao trocar de nivel) nasceram do desenho antigo, em que os sentinelas eram
+recalculados a cada render. Cada interacao (selecionar, escrever, religar, escolher
+lado) precisava de encanamento proprio.
+
+O que mudou:
+
+- `flowPhaseView.ts`: `buildPhaseSentinels` virou `buildSentinelBlueprint`, que
+  devolve o PADRAO de todas as fases, no mesmo formato das etapas de
+  `flowDefaults` (nos e conexoes declarados, com posicao e tracado padrao). O id
+  passou a incluir a fase dona (`ghost-in-f1-f7`, `ghost-edge-f1-a24`) porque os
+  sentinelas de todas as fases existem ao mesmo tempo.
+- `useFlowLayout.ts`: a definicao completa e `etapas + sentinelas`, e tudo passa
+  pelo mesmo caminho: `mergeFlow` para aplicar os ajustes, `extractOverlay` para
+  gravar so o que difere, `overlay.nodes`/`overlay.edges` como unico lugar de
+  gravacao. Um efeito de reconciliacao acrescenta e remove sentinelas quando o
+  fluxo muda, PRESERVANDO o objeto dos que ja existiam (identidade estavel = sem
+  remedicao e sem deriva).
+- Sumiram: `ghosts` e `ghostEdges` do arquivo, `ghostBase`, `ghostEdgeBase`,
+  `ghostNonce`, `phaseLinkSignature`, `ghostAutoRef`, `rememberGhostPosition`,
+  `phaseEdges`, `sourceEdgeId` e os desvios por "e derivado" na barra e no
+  `WaypointEdge`. Ganho de brinde: as conexoes pontilhadas agora aceitam pontos de
+  passagem.
+- `services.py`: deixa de gravar `ghosts`/`ghostEdges` (continua aceitando o
+  formato antigo para nao descartar arquivo ja gravado). O formato antigo NAO e
+  convertido: o id antigo (`ghost-in-f7`) nao diz a qual fase pertencia e serve a
+  mais de uma (f1 e f5 recebem da f7), entao qualquer conversao seria um chute.
+
+Dois defeitos encontrados ao verificar a refatoracao:
+
+1. Ao reescrever o padrao eu perdi `selectable`/`reconnectable` nas conexoes
+   pontilhadas. Sem essas marcas o React Flow trata a ponta como conector livre e
+   CRIA uma conexao nova ao arrastar, em vez de religar a existente.
+2. **Causa raiz do relato original do usuario** ("nao consigo alterar a conexao de
+   chegada"): o `reconnectEdge` do React Flow, por padrao, usa
+   `shouldReplaceId: true` — ele DESCARTA a conexao antiga e cria outra com id
+   novo (`xy-edge__...`). Com o id trocando, o ajuste gravado deixa de casar com a
+   conexao e a pontilhada some, virando "conexao manual". Corrigido com
+   `{ shouldReplaceId: false }`, que tambem conserta as conexoes normais no nivel
+   "Tudo" (o mesmo defeito existia la, sem ninguem notar).
+
+Verificacao por mouse real (CDP): arrastar o sentinela grava
+`nodes: {"ghost-in-f1-f7": {"x":-150,"y":110}}`; os botoes de lado e o texto gravam
+`edges: {"ghost-edge-f1-a24": {"label":"Retorno do ciclo","sourceHandle":"top"}}`;
+trocar de nivel, trocar de fase e recarregar preservam tudo; no nivel "Tudo" nenhum
+sentinela aparece. Na fase "Leitura e documentos", a CHEGADA de uma conexao "VAI
+PARA" muda pelos quatro botoes (`targetHandle` top/left/right/bottom) E por
+arraste da ponta, sem criar conexao nova. O mapa de fases segue com 7 cartoes e 11
+conexoes agregadas.
+
+### A refatoracao tambem removeu a limitacao do conector de cima
+
+A limitacao registrada antes ("o arraste nao acerta o conector de cima do
+sentinela") NAO existe mais depois da refatoracao. Medido por mouse real: arrastar
+a chegada de `ghost-edge-f2-a11` ate o conector de cima marca `["top"]` durante o
+arraste e grava `{"targetHandle":"top"}`.
+
+Faz sentido com o que se sabia: as posicoes dos conectores sao medidas pelo React
+Flow e so sao remedidas quando o no muda de tamanho. Com os sentinelas recriados a
+cada render, a medicao ficava inconsistente; com objetos estaveis, ela se mantem.
+
+Situacao atual dos quatro lados: funcionam por ARRASTE e pelos botoes, sem criar
+conexao nova.
+
+### Alinhamento dos degraus das conexoes (e o limite do roteador do React Flow)
+
+Relato do usuario: conexoes que saem do mesmo no e chegam em nos de alturas
+diferentes ficam com o degrau (trecho horizontal) em alturas ligeiramente
+diferentes; ele sugeriu reaproveitar a ideia do encaixe de alinhamento.
+
+Por que acontece: o React Flow coloca o degrau no MEIO do caminho entre a origem e
+o destino. Como o destino de cada conexao tem altura diferente, cada meio cai em
+uma altura diferente.
+
+O que foi feito: `flowLanes.ts` calcula a altura do degrau de cada conexao e, por
+proximidade (mesma tolerancia de 12 px do encaixe de nos), faz os degraus vizinhos
+compartilharem a mesma altura (pela media). A altura e aplicada como `centerY` no
+`getSmoothStepPath`. A comparacao e sempre com o PRIMEIRO item do grupo, para nao
+encadear uma faixa inteira de degraus. O valor e derivado das posicoes: nunca e
+gravado no arquivo.
+
+LIMITE DESCOBERTO, importante: o roteador do React Flow so aceita uma altura de
+degrau fixa quando os dois conectores sao opostos NO EIXO VERTICAL (base->topo ou
+topo->base). Nesse caso o tracado desce, corre na horizontal e desce de novo, e a
+altura do trecho horizontal passa a ser nossa. Quando uma das pontas esta na
+LATERAL da caixa (base->esquerda, direita->base, e afins), o roteador monta um "L"
+e escolhe a altura sozinho, ignorando o pedido (`centerY`/`centerX` nao sao usados
+no ramo nao-oposto do `getPoints`). Como os sentinelas ficam ao LADO das etapas,
+quase todas as conexoes pontilhadas caem nesse caso — nelas o degrau continua
+sendo decidido pelo roteador.
+
+Consequencia pratica: o alinhamento vale para conexoes verticais (o caso
+"Sim"/"Nao" de uma decisao para dois nos de alturas diferentes, que esta nas
+imagens do usuario). Para as pontilhadas laterais, alinhar exigiria substituir o
+roteamento por um proprio, com o custo de acrescentar uma curva no tracado — fica
+registrado como opcao, nao como algo feito.
+
+Verificacao: `computeLaneY` foi conferido com o diagnostico do estado real (as
+conexoes `a8` e `ghost-edge-f2-a10` compartilham o degrau 366, uma vertical e uma
+lateral, o que mostra o agrupamento funcionando). O limite do roteador foi
+confirmado lendo `getPoints` no `@xyflow/system` e medindo o tracado renderizado.
+
+### Onde os ajustes do fluxograma ficam gravados (e o que os apaga)
+
+Confirmacao pedida pelo usuario: "eventualmente o estado volta ao inicial, nao ha
+persistencia permanente?".
+
+Existe persistencia, e ela e permanente no uso normal. Os ajustes ficam em
+`ATIVOS/flow_layout_state.json` (no projeto) com copia espelhada no `localStorage`
+do navegador, e sobrevivem a recarregar a pagina, fechar o navegador, reiniciar a
+central e trocar de aba, nivel ou fase. O arquivo guarda apenas o que difere do
+layout versionado no codigo, entao mudar `flowDefaults.ts` nao apaga ajuste
+nenhum: eles continuam valendo por cima.
+
+O que faz voltar ao padrao:
+
+- botao "Restaurar padrao" (com confirmacao) — intencional;
+- o arquivo ser apagado ou esvaziado no projeto: cai no padrao do codigo. Se o
+  navegador ainda tiver o ajuste no cache, ele MANTEM o trabalho local e regrava
+  (protecao acrescentada nesta mesma rodada de trabalho);
+- outro navegador ou outra maquina sem o arquivo (o cache e local).
+
+Licao operacional registrada: **nao apagar `ATIVOS/flow_layout_state.json` ao
+limpar o ambiente de testes**. Foi isso que fez o fluxo voltar ao estado inicial
+durante o desenvolvimento deste recurso; nao era defeito da persistencia.
+
+Situacao no Git: o arquivo esta fora do versionamento (nao rastreado e nao
+ignorado). Os ajustes, portanto, sao locais desta maquina e nao acompanham o
+commit a menos que sejam adicionados de proposito — decisao em aberto para o
+usuario, ja que `ATIVOS/branch_flow_state.json` segue a convencao oposta.

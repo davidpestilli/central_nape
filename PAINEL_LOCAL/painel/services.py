@@ -1,4 +1,4 @@
-﻿import base64
+import base64
 import json
 import locale
 import os
@@ -15,6 +15,7 @@ from html import escape
 
 import hashlib
 import markdown
+from datetime import datetime
 from django.conf import settings
 
 
@@ -25,6 +26,7 @@ README_FILE = ROOT / "README_GERAL.md"
 MEMORY_FILE = ROOT / "MEMORIA_GERAL.md"
 RECREATION_README_FILE = ROOT / "RECRIACAO" / "README_RECRIACAO.md"
 BRANCH_FLOW_FILE = ROOT / "ATIVOS" / "branch_flow_state.json"
+FLOW_LAYOUT_FILE = ROOT / "ATIVOS" / "flow_layout_state.json"
 OTP_URL = "http://127.0.0.1:5000/"
 HEALTH_URL = "http://127.0.0.1:5000/health"
 PANEL_URL = "http://127.0.0.1:8787/"
@@ -256,6 +258,75 @@ def load_branch_flow_state():
 
 def save_branch_flow_state(state):
     BRANCH_FLOW_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _flow_layout_default_state():
+    return {
+        "version": 1,
+        "updatedAt": "",
+        "flows": {},
+    }
+
+
+def load_flow_layout_state():
+    if not FLOW_LAYOUT_FILE.exists():
+        return _flow_layout_default_state()
+
+    try:
+        data = json.loads(FLOW_LAYOUT_FILE.read_text(encoding="utf-8", errors="replace"))
+    except json.JSONDecodeError:
+        return _flow_layout_default_state()
+
+    if not isinstance(data, dict):
+        return _flow_layout_default_state()
+
+    state = _flow_layout_default_state()
+    state["version"] = data.get("version", 1) or 1
+    state["updatedAt"] = str(data.get("updatedAt", "") or "")
+    flows = data.get("flows")
+    state["flows"] = flows if isinstance(flows, dict) else {}
+    return state
+
+
+def save_flow_layout_state(payload):
+    """Grava os ajustes de layout do fluxograma feitos no modo edicao.
+
+    O conteudo e tratado como dado opaco: a central apenas garante que o
+    formato externo continua sendo um objeto JSON com a chave ``flows``.
+    """
+    flows = payload.get("flows") if isinstance(payload, dict) else None
+    if not isinstance(flows, dict):
+        raise ValueError("Payload invalido: informe um objeto 'flows'.")
+
+    sanitized = {}
+    for flow_id, overlay in flows.items():
+        if not isinstance(flow_id, str) or not isinstance(overlay, dict):
+            continue
+        nodes = overlay.get("nodes")
+        edges = overlay.get("edges")
+        map_nodes = overlay.get("mapNodes")
+        ghosts = overlay.get("ghosts")
+        ghost_edges = overlay.get("ghostEdges")
+        sanitized[flow_id] = {
+            "nodes": nodes if isinstance(nodes, dict) else {},
+            "edges": edges if isinstance(edges, dict) else {},
+            "mapNodes": map_nodes if isinstance(map_nodes, dict) else {},
+        }
+        # Formato antigo dos sentinelas: aceito apenas para nao descartar o que ja
+        # estava gravado; nao e mais produzido pelo frontend.
+        if isinstance(ghosts, dict) and ghosts:
+            sanitized[flow_id]["ghosts"] = ghosts
+        if isinstance(ghost_edges, dict) and ghost_edges:
+            sanitized[flow_id]["ghostEdges"] = ghost_edges
+
+    state = {
+        "version": 1,
+        "updatedAt": datetime.now().isoformat(timespec="seconds"),
+        "flows": sanitized,
+    }
+    FLOW_LAYOUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    FLOW_LAYOUT_FILE.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return state
 
 
 def clear_branch_flow_state():

@@ -1,5 +1,17 @@
 export type ScenarioTone = "atualizado" | "nova_versao" | "indisponivel";
 
+export interface FlowLayoutResponse {
+  version: number;
+  updatedAt: string;
+  flows: Record<string, unknown>;
+}
+
+export interface FlowLayoutSaveResult {
+  ok: boolean;
+  version: number;
+  updatedAt: string;
+}
+
 export interface ChannelOption {
   value: string;
   label: string;

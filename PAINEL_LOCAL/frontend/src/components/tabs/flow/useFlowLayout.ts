@@ -1,0 +1,776 @@
+import {
+  addEdge,
+  reconnectEdge,
+  useEdgesState,
+  useNodesState,
+  type Connection,
+  type EdgeChange,
+  type OnEdgesChange,
+  type OnNodesChange,
+} from "@xyflow/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { fetchFlowLayout, saveFlowLayout } from "../../../api";
+import { flowDefinitions } from "./flowDefaults";
+import { extractOverlay, mergeFlow, overlaysEqual } from "./flowLayout";
+import { computeLaneY } from "./flowLanes";
+import { buildPhaseMap, buildSentinelBlueprint } from "./flowPhaseView";
+import {
+  EMPTY_OVERLAY,
+  isGhostEdgeId,
+  isGhostId,
+  type FlowDefinition,
+  type FlowId,
+  type FlowOverlay,
+  type HandleSide,
+  type OperationEdge,
+  type OperationNode,
+  type ViewLevel,
+  type Waypoint,
+} from "./flowTypes";
+
+const CACHE_PREFIX = "nape.fluxo.layout";
+const HISTORY_LIMIT = 40;
+const AUTOSAVE_DELAY = 900;
+
+export type FlowSaveState = "idle" | "saving" | "saved" | "error" | "offline";
+
+interface HistoryState {
+  items: FlowOverlay[];
+  index: number;
+}
+
+interface Blueprint {
+  nodes: OperationNode[];
+  edges: OperationEdge[];
+}
+
+export interface FlowLayoutController {
+  nodes: OperationNode[];
+  edges: OperationEdge[];
+  /** O que o diagrama desenha no nivel e na fase em foco. */
+  visibleNodes: OperationNode[];
+  visibleEdges: OperationEdge[];
+  onNodesChange: OnNodesChange<OperationNode>;
+  onEdgesChange: OnEdgesChange<OperationEdge>;
+  onConnect: (connection: Connection) => void;
+  onReconnect: (edge: OperationEdge, connection: Connection) => void;
+  selectedEdgeId: string | null;
+  selectEdge: (edgeId: string | null) => void;
+  setEdgeLabel: (edgeId: string, label: string) => void;
+  /** Escolhe em que lado do sentinela a conexao pontilhada encosta. */
+  setEdgeSide: (edgeId: string, side: HandleSide) => void;
+  mapNodes: OperationNode[];
+  mapEdges: OperationEdge[];
+  onMapNodesChange: OnNodesChange<OperationNode>;
+  level: ViewLevel;
+  setLevel: (level: ViewLevel) => void;
+  activePhaseId: string;
+  focusPhase: (phaseId: string) => void;
+  editing: boolean;
+  setEditing: (value: boolean) => void;
+  saveState: FlowSaveState;
+  modified: boolean;
+  hiddenEdgeCount: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
+  resetLayout: () => void;
+  restoreHiddenEdges: () => void;
+  exportLayout: () => void;
+  importLayout: (file: File) => Promise<string>;
+  setEdgeWaypoints: (edgeId: string, waypoints: Waypoint[]) => void;
+  /**
+   * Aplica a posicao exata vinda do encaixe de alinhamento.
+   *
+   * Precisa criar um objeto de no NOVO: o `applyNodeChanges` muta o objeto no
+   * lugar, e o React Flow compara a referencia (`checkEquality`) para decidir se
+   * reconstroi o no interno. Sem identidade nova, a posicao ajustada entra no
+   * estado mas nao chega a ser renderizada.
+   */
+  setNodePosition: (nodeId: string, position: { x: number; y: number }, source: "flow" | "map") => void;
+  commitHistory: () => void;
+  updatedAt: string;
+}
+
+/**
+ * Normaliza o que veio do arquivo/cache.
+ *
+ * `ghosts` e `ghostEdges` eram o formato antigo, de quando os sentinelas eram
+ * recalculados a cada render. Eles sao descartados: os ids antigos nao diziam a
+ * qual fase o sentinela pertencia (`ghost-in-f7` serve a mais de uma fase), entao
+ * nao ha como converte-los sem risco de aplicar o ajuste no lugar errado.
+ */
+function normalizeOverlay(value: unknown): FlowOverlay {
+  if (!value || typeof value !== "object") {
+    return { nodes: {}, edges: {}, mapNodes: {} };
+  }
+  const candidate = value as Partial<FlowOverlay>;
+  return {
+    nodes: candidate.nodes && typeof candidate.nodes === "object" ? candidate.nodes : {},
+    edges: candidate.edges && typeof candidate.edges === "object" ? candidate.edges : {},
+    mapNodes: candidate.mapNodes && typeof candidate.mapNodes === "object" ? candidate.mapNodes : {},
+  };
+}
+
+/**
+ * Converte ajustes do formato antigo (`ghosts` / `ghostEdges`) para o atual.
+ *
+ * Os ids antigos nao diziam a qual fase o sentinela pertencia. Quando o padrao
+ * atual permite identificar sem ambiguidade (um unico candidato), o ajuste e
+ * aproveitado; quando nao permite, e descartado em vez de aplicado no lugar
+ * errado.
+ */
+function readCache(flowId: FlowId): FlowOverlay | undefined {
+  try {
+    const raw = window.localStorage.getItem(`${CACHE_PREFIX}.${flowId}`);
+    if (!raw) {
+      return undefined;
+    }
+    return normalizeOverlay(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function writeCache(flowId: FlowId, overlay: FlowOverlay): void {
+  try {
+    window.localStorage.setItem(`${CACHE_PREFIX}.${flowId}`, JSON.stringify(overlay));
+  } catch {
+    /* cache local indisponivel: a gravacao no servidor continua valendo */
+  }
+}
+
+function clearCache(flowId: FlowId): void {
+  try {
+    window.localStorage.removeItem(`${CACHE_PREFIX}.${flowId}`);
+  } catch {
+    /* ignora */
+  }
+}
+
+/** Definicao completa: etapas do codigo mais os sentinelas de todas as fases. */
+function withSentinels(definition: FlowDefinition, blueprint: Blueprint): FlowDefinition {
+  return {
+    ...definition,
+    nodes: [...definition.nodes, ...blueprint.nodes],
+    edges: [...definition.edges, ...blueprint.edges],
+  };
+}
+
+/**
+ * Acrescenta e remove os itens sinteticos para casar com o padrao atual,
+ * PRESERVANDO o objeto dos que ja existiam.
+ *
+ * Preservar a identidade e o ponto central: um objeto novo a cada render faz o
+ * React Flow remedir o no e reposicionar o que o usuario ajustou. E o que
+ * acontecia quando os sentinelas eram recalculados a cada render.
+ */
+function reconcile<T extends { id: string }>(
+  current: T[],
+  blueprint: T[],
+  isSynthetic: (id: string) => boolean,
+  refresh?: (existing: T, next: T) => T,
+): T[] | null {
+  const kept = current.filter((item) => !isSynthetic(item.id));
+  const existing = new Map(current.filter((item) => isSynthetic(item.id)).map((item) => [item.id, item]));
+  const next = [
+    ...kept,
+    ...blueprint.map((item) => {
+      const previous = existing.get(item.id);
+      if (!previous) {
+        return item;
+      }
+      return refresh ? refresh(previous, item) : previous;
+    }),
+  ];
+  const same = next.length === current.length && next.every((item, index) => item === current[index]);
+  return same ? null : next;
+}
+
+export function useFlowLayout(flowId: FlowId): FlowLayoutController {
+  const definition = flowDefinitions[flowId];
+
+  // Padrao inicial (sem estado ainda): necessario para montar o primeiro render.
+  const initialBlueprint = useMemo(
+    () => buildSentinelBlueprint(definition, definition.nodes, definition.edges),
+    [definition],
+  );
+  const cachedOverlay = useMemo(() => readCache(flowId) ?? EMPTY_OVERLAY, [flowId]);
+  const initialFull = useMemo(() => withSentinels(definition, initialBlueprint), [definition, initialBlueprint]);
+  const initial = useMemo(() => mergeFlow(initialFull, cachedOverlay), [initialFull, cachedOverlay]);
+  const initialMap = useMemo(
+    () => buildPhaseMap(definition, cachedOverlay.mapNodes ?? {}),
+    [definition, cachedOverlay],
+  );
+  const mapDefaults = useMemo(() => buildPhaseMap(definition, {}), [definition]);
+
+  const [nodes, setNodes, applyNodeChanges] = useNodesState<OperationNode>(initial.nodes);
+  const [edges, setEdges, applyEdgeChanges] = useEdgesState<OperationEdge>(initial.edges);
+  const [mapNodeState, setMapNodes, applyMapNodeChanges] = useNodesState<OperationNode>(initialMap.nodes);
+  const [mapEdges, setMapEdges] = useState<OperationEdge[]>(initialMap.edges);
+  const [level, setLevel] = useState<ViewLevel>("map");
+  const [activePhaseId, setActivePhaseId] = useState(definition.phases[0]?.id ?? "");
+  const [editing, setEditing] = useState(false);
+  const [saveState, setSaveState] = useState<FlowSaveState>("idle");
+  const [updatedAt, setUpdatedAt] = useState("");
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [history, setHistory] = useState<HistoryState>({ items: [cachedOverlay], index: 0 });
+
+  const nodesRef = useRef(nodes);
+  const edgesRef = useRef(edges);
+  useEffect(() => {
+    nodesRef.current = nodes;
+  }, [nodes]);
+  useEffect(() => {
+    edgesRef.current = edges;
+  }, [edges]);
+
+  const mapNodeOverrides = useMemo(
+    () =>
+      extractOverlay(
+        { ...definition, nodes: mapDefaults.nodes, edges: mapDefaults.edges },
+        mapNodeState,
+        mapDefaults.edges,
+      ).nodes,
+    [definition, mapDefaults, mapNodeState],
+  );
+
+  /**
+   * Padrao dos sentinelas, montado a partir do fluxo REAL.
+   *
+   * As conexoes pontilhadas ficam de fora de proposito: se entrassem, o padrao
+   * dependeria do resultado dele mesmo. Como consequencia, ocultar uma conexao
+   * real (ou criar uma nova entre fases) acrescenta e remove o sentinela
+   * correspondente de forma automatica.
+   */
+  const sentinelBlueprint = useMemo(
+    () =>
+      buildSentinelBlueprint(
+        definition,
+        nodes.filter((node) => !isGhostId(node.id)),
+        edges.filter((edge) => !isGhostEdgeId(edge.id)),
+      ),
+    [definition, edges, nodes],
+  );
+  const fullDefinition = useMemo(
+    () => withSentinels(definition, sentinelBlueprint),
+    [definition, sentinelBlueprint],
+  );
+
+  /** Texto padrao das conexoes pontilhadas: herdado da conexao real. */
+  const sentinelLabelsRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    const previousLabels = sentinelLabelsRef.current;
+    const nextLabels: Record<string, string> = {};
+    for (const edge of sentinelBlueprint.edges) {
+      nextLabels[edge.id] = typeof edge.label === "string" ? edge.label : "";
+    }
+    sentinelLabelsRef.current = nextLabels;
+
+    setNodes((current) => reconcile(current, sentinelBlueprint.nodes, isGhostId) ?? current);
+    setEdges((current) => {
+      const reconciled = reconcile(current, sentinelBlueprint.edges, isGhostEdgeId, (existing, next) => {
+        const previousDefault = previousLabels[next.id];
+        const currentLabel = typeof existing.label === "string" ? existing.label : "";
+        const nextLabel = typeof next.label === "string" ? next.label : "";
+        // Acompanha a conexao real enquanto o usuario nao escrever um texto proprio.
+        if (previousDefault !== undefined && currentLabel === previousDefault && currentLabel !== nextLabel) {
+          return { ...existing, label: nextLabel };
+        }
+        return existing;
+      });
+      return reconciled ?? current;
+    });
+  }, [sentinelBlueprint, setEdges, setNodes]);
+
+  /** Conexoes do sub-fluxo em foco, sem os ajustes de posicao (que sao do no). */
+  const visibleNodes = useMemo(() => {
+    if (level === "map") {
+      return mapNodeState;
+    }
+    if (level === "phase") {
+      return nodes.filter((node) => node.data.phaseId === activePhaseId);
+    }
+    return nodes.filter((node) => !isGhostId(node.id));
+  }, [activePhaseId, level, mapNodeState, nodes]);
+
+  const visibleEdges = useMemo(() => {
+    if (level === "map") {
+      return mapEdges;
+    }
+    if (level === "phase") {
+      const ownIds = new Set(
+        nodes
+          .filter((node) => !isGhostId(node.id) && node.data.phaseId === activePhaseId)
+          .map((node) => node.id),
+      );
+      return edges.filter((edge) => {
+        if (edge.hidden) {
+          return false;
+        }
+        if (isGhostEdgeId(edge.id)) {
+          return edge.data?.phaseId === activePhaseId;
+        }
+        return ownIds.has(edge.source) && ownIds.has(edge.target);
+      });
+    }
+    return edges.filter((edge) => !isGhostEdgeId(edge.id));
+  }, [activePhaseId, edges, level, mapEdges, nodes]);
+
+  /**
+   * O que o diagrama recebe: as conexoes visiveis com a altura do degrau ja
+   * resolvida, para que degraus vizinhos fiquem na mesma linha.
+   */
+  const renderedEdges = useMemo(() => {
+    if (level === "map") {
+      return visibleEdges;
+    }
+    const lanes = computeLaneY(nodes, visibleEdges);
+    if (Object.keys(lanes).length === 0) {
+      return visibleEdges;
+    }
+    return visibleEdges.map((edge) =>
+      lanes[edge.id] === undefined ? edge : { ...edge, data: { ...edge.data, laneY: lanes[edge.id] } },
+    );
+  }, [level, nodes, visibleEdges]);
+
+  const overlay = useMemo<FlowOverlay>(() => {
+    const extracted = extractOverlay(fullDefinition, nodes, edges);
+    return { nodes: extracted.nodes, edges: extracted.edges, mapNodes: mapNodeOverrides };
+  }, [edges, fullDefinition, mapNodeOverrides, nodes]);
+
+  const overlayRef = useRef(overlay);
+  const savedRef = useRef<FlowOverlay>(cachedOverlay);
+  const hydratedRef = useRef(false);
+  /** Ajuste ainda nao gravado; usado para nao perder nada ao sair da aba. */
+  const pendingRef = useRef<FlowOverlay | null>(null);
+  const unmountingRef = useRef(false);
+
+  useEffect(() => {
+    overlayRef.current = overlay;
+  }, [overlay]);
+
+  // Precisa vir antes do efeito de autosave: no desmonte os cleanups rodam na
+  // ordem de declaracao, e o de autosave consulta esta marca para gravar o que
+  // estava pendente em vez de simplesmente cancelar o timer.
+  useEffect(
+    () => () => {
+      unmountingRef.current = true;
+    },
+    [],
+  );
+
+  const persist = useCallback(
+    async (next: FlowOverlay) => {
+      setSaveState("saving");
+      writeCache(flowId, next);
+      try {
+        const result = await saveFlowLayout({
+          version: 1,
+          updatedAt: new Date().toISOString(),
+          flows: { [flowId]: next },
+        });
+        savedRef.current = next;
+        setUpdatedAt(result.updatedAt ?? new Date().toISOString());
+        setSaveState("saved");
+      } catch {
+        setSaveState("error");
+      }
+    },
+    [flowId],
+  );
+
+  const applyOverlay = useCallback(
+    (next: FlowOverlay) => {
+      const merged = mergeFlow(fullDefinition, next);
+      const mapped = buildPhaseMap(definition, next.mapNodes ?? {});
+      setNodes(merged.nodes);
+      setEdges(merged.edges);
+      setMapNodes(mapped.nodes);
+      setMapEdges(mapped.edges);
+      setSelectedEdgeId(null);
+      setHistory({ items: [next], index: 0 });
+    },
+    [definition, fullDefinition, setEdges, setMapNodes, setNodes],
+  );
+
+  // Carrega o que ja foi salvo no projeto (o cache local apenas evita o piscar).
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const state = await fetchFlowLayout();
+        if (!active) {
+          return;
+        }
+        const serverOverlay = normalizeOverlay(state.flows?.[flowId]);
+        const serverIsEmpty = overlaysEqual(serverOverlay, EMPTY_OVERLAY);
+        const cacheHasWork = !overlaysEqual(cachedOverlay, EMPTY_OVERLAY);
+
+        if (serverIsEmpty && cacheHasWork) {
+          // O projeto nao tem nada gravado mas o navegador tem: o ajuste local e
+          // mais novo (gravacao anterior falhou). Mantem e tenta gravar de novo,
+          // em vez de descartar o trabalho do usuario.
+          hydratedRef.current = true;
+          setUpdatedAt(state.updatedAt ?? "");
+          void persist(cachedOverlay);
+          setSaveState("idle");
+          return;
+        }
+
+        savedRef.current = serverOverlay;
+        hydratedRef.current = true;
+        setUpdatedAt(state.updatedAt ?? "");
+        if (!overlaysEqual(serverOverlay, cachedOverlay)) {
+          applyOverlay(serverOverlay);
+          writeCache(flowId, serverOverlay);
+        }
+        setSaveState("idle");
+      } catch {
+        if (active) {
+          hydratedRef.current = true;
+          setSaveState("offline");
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flowId]);
+
+  useEffect(() => {
+    if (!hydratedRef.current || overlaysEqual(overlay, savedRef.current)) {
+      pendingRef.current = null;
+      return;
+    }
+    pendingRef.current = overlay;
+    const timer = window.setTimeout(() => {
+      pendingRef.current = null;
+      void persist(overlay);
+    }, AUTOSAVE_DELAY);
+    return () => {
+      window.clearTimeout(timer);
+      // Sair da aba antes do debounce nao pode descartar o ajuste: grava agora.
+      if (unmountingRef.current) {
+        pendingRef.current = null;
+        void persist(overlay);
+      }
+    };
+  }, [overlay, persist]);
+
+  // Fechar ou recarregar a pagina tambem nao pode perder o ajuste pendente.
+  useEffect(() => {
+    const flush = () => {
+      const pending = pendingRef.current;
+      if (!pending) {
+        return;
+      }
+      pendingRef.current = null;
+      writeCache(flowId, pending);
+      const payload = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        flows: { [flowId]: pending },
+      };
+      try {
+        const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+        navigator.sendBeacon?.("/api/fluxo/layout/salvar/", blob);
+      } catch {
+        /* sem beacon: o cache local ja guardou o ajuste */
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+    };
+  }, [flowId]);
+
+  const commitHistory = useCallback(() => {
+    window.setTimeout(() => {
+      const snapshot = overlayRef.current;
+      setHistory((current) => {
+        if (overlaysEqual(current.items[current.index], snapshot)) {
+          return current;
+        }
+        const items = [...current.items.slice(0, current.index + 1), snapshot].slice(-HISTORY_LIMIT);
+        return { items, index: items.length - 1 };
+      });
+    }, 0);
+  }, []);
+
+  const undo = useCallback(() => {
+    setHistory((current) => {
+      if (current.index <= 0) {
+        return current;
+      }
+      const index = current.index - 1;
+      applyOverlay(current.items[index]);
+      return { ...current, index };
+    });
+  }, [applyOverlay]);
+
+  const redo = useCallback(() => {
+    setHistory((current) => {
+      if (current.index >= current.items.length - 1) {
+        return current;
+      }
+      const index = current.index + 1;
+      applyOverlay(current.items[index]);
+      return { ...current, index };
+    });
+  }, [applyOverlay]);
+
+  const setEdgeWaypoints = useCallback(
+    (edgeId: string, waypoints: Waypoint[]) => {
+      setEdges((current) =>
+        current.map((edge) =>
+          edge.id === edgeId ? { ...edge, selected: true, data: { ...edge.data, waypoints } } : edge,
+        ),
+      );
+    },
+    [setEdges],
+  );
+
+  const setNodePosition = useCallback(
+    (nodeId: string, position: { x: number; y: number }, source: "flow" | "map") => {
+      const setter = source === "map" ? setMapNodes : setNodes;
+      setter((current) =>
+        current.map((node) => (node.id === nodeId ? { ...node, position: { ...position } } : node)),
+      );
+    },
+    [setMapNodes, setNodes],
+  );
+
+  const setEdgeLabel = useCallback(
+    (edgeId: string, label: string) => {
+      setEdges((current) => current.map((edge) => (edge.id === edgeId ? { ...edge, label } : edge)));
+      commitHistory();
+    },
+    [commitHistory, setEdges],
+  );
+
+  const selectEdge = useCallback(
+    (edgeId: string | null) => {
+      setSelectedEdgeId(edgeId);
+      setEdges((current) => current.map((edge) => ({ ...edge, selected: edge.id === edgeId })));
+    },
+    [setEdges],
+  );
+
+  /**
+   * Lado do sentinela onde a conexao pontilhada encosta.
+   *
+   * Existe porque o arraste da ponta ate um conector nao acerta todos os lados
+   * de forma confiavel (o alvo do React Flow falha no lado de cima). Pelos
+   * botoes a escolha e direta e vale para os quatro lados.
+   */
+  const setEdgeSide = useCallback(
+    (edgeId: string, side: HandleSide) => {
+      setEdges((current) =>
+        current.map((edge) => {
+          if (edge.id !== edgeId) {
+            return edge;
+          }
+          // A ponta do sentinela e a origem nas conexoes "VEM DE" e o destino
+          // nas "VAI PARA".
+          return isGhostId(edge.source) ? { ...edge, sourceHandle: side } : { ...edge, targetHandle: side };
+        }),
+      );
+      commitHistory();
+    },
+    [commitHistory, setEdges],
+  );
+
+  // Remover uma conexao no modo edicao apenas a oculta: o padrao continua no codigo
+  // e o usuario pode restaurar depois.
+  const onEdgesChange = useCallback<OnEdgesChange<OperationEdge>>(
+    (changes: EdgeChange<OperationEdge>[]) => {
+      const selectChanges = changes.filter((change) => change.type === "select");
+      for (const change of selectChanges) {
+        if (change.selected) {
+          setSelectedEdgeId(change.id);
+        } else {
+          setSelectedEdgeId((current) => (current === change.id ? null : current));
+        }
+      }
+      const removals = changes.filter((change) => change.type === "remove");
+      const rest = changes.filter((change) => change.type !== "remove");
+      if (removals.length > 0) {
+        const ids = new Set(removals.map((change) => change.id));
+        setEdges((current) =>
+          current.map((edge) => (ids.has(edge.id) ? { ...edge, hidden: true, selected: false } : edge)),
+        );
+        setSelectedEdgeId((current) => (current && ids.has(current) ? null : current));
+        commitHistory();
+      }
+      if (rest.length > 0) {
+        applyEdgeChanges(rest);
+      }
+    },
+    [applyEdgeChanges, commitHistory, setEdges],
+  );
+
+  const onNodesChange = useCallback<OnNodesChange<OperationNode>>(
+    (changes) => {
+      applyNodeChanges(changes);
+    },
+    [applyNodeChanges],
+  );
+
+  const onMapNodesChange = useCallback<OnNodesChange<OperationNode>>(
+    (changes) => {
+      applyMapNodeChanges(changes);
+    },
+    [applyMapNodeChanges],
+  );
+
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      const id = `manual-${Date.now().toString(36)}`;
+      setEdges((current) =>
+        addEdge<OperationEdge>(
+          {
+            ...connection,
+            id,
+            type: "waypoint",
+            label: "Conexao manual",
+            style: { stroke: "#2563eb", strokeWidth: 1.9, strokeDasharray: "7 4" },
+            data: { waypoints: [] },
+          },
+          current,
+        ),
+      );
+      commitHistory();
+    },
+    [commitHistory, setEdges],
+  );
+
+  const onReconnect = useCallback(
+    (edge: OperationEdge, connection: Connection) => {
+      if (isGhostEdgeId(edge.id)) {
+        // Conexao pontilhada: so o LADO onde ela encosta pode mudar. Trocar de no
+        // mudaria o fluxo real, o que nao cabe nesta visao.
+        if (edge.source !== connection.source || edge.target !== connection.target) {
+          return;
+        }
+      }
+      // `shouldReplaceId: false` e essencial: por padrao o `reconnectEdge` DESCARTA
+      // a conexao antiga e cria outra com id novo. Com o id trocando, o ajuste
+      // gravado deixa de casar com a conexao (e a pontilhada some, virando uma
+      // conexao manual).
+      setEdges((current) => reconnectEdge(edge, connection, current, { shouldReplaceId: false }));
+      commitHistory();
+    },
+    [commitHistory, setEdges],
+  );
+
+  const resetLayout = useCallback(() => {
+    applyOverlay(EMPTY_OVERLAY);
+    clearCache(flowId);
+    setUpdatedAt("");
+    setSaveState("saving");
+    void saveFlowLayout({ version: 1, updatedAt: new Date().toISOString(), flows: { [flowId]: EMPTY_OVERLAY } })
+      .then((result) => {
+        savedRef.current = EMPTY_OVERLAY;
+        setUpdatedAt(result.updatedAt ?? "");
+        setSaveState("saved");
+      })
+      .catch(() => setSaveState("error"));
+  }, [applyOverlay, flowId]);
+
+  const restoreHiddenEdges = useCallback(() => {
+    setEdges((current) => current.map((edge) => (edge.hidden ? { ...edge, hidden: false } : edge)));
+    commitHistory();
+  }, [commitHistory, setEdges]);
+
+  const exportLayout = useCallback(() => {
+    const payload = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      flows: { [flowId]: overlayRef.current },
+    };
+    const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `layout-fluxo-${flowId}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  }, [flowId]);
+
+  const importLayout = useCallback(
+    async (file: File) => {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as { flows?: Record<string, unknown> } & Record<string, unknown>;
+      const source = parsed.flows && typeof parsed.flows === "object" ? parsed.flows[flowId] : parsed;
+      const next = normalizeOverlay(source);
+      applyOverlay(next);
+      await persist(next);
+      return "Layout importado.";
+    },
+    [applyOverlay, flowId, persist],
+  );
+
+  const focusPhase = useCallback((phaseId: string) => {
+    setActivePhaseId(phaseId);
+    setLevel("phase");
+  }, []);
+
+  const hiddenEdgeCount = useMemo(
+    () => edges.filter((edge) => edge.hidden && !isGhostEdgeId(edge.id)).length,
+    [edges],
+  );
+  const modified = !overlaysEqual(overlay, EMPTY_OVERLAY);
+  const canUndo = history.index > 0;
+  const canRedo = history.index < history.items.length - 1;
+
+  return {
+    nodes,
+    edges,
+    visibleNodes,
+    visibleEdges: renderedEdges,
+    onNodesChange,
+    onEdgesChange,
+    onConnect,
+    onReconnect,
+    selectedEdgeId,
+    selectEdge,
+    setEdgeLabel,
+    setEdgeSide,
+    mapNodes: mapNodeState,
+    mapEdges,
+    onMapNodesChange,
+    level,
+    setLevel,
+    activePhaseId,
+    focusPhase,
+    editing,
+    setEditing,
+    saveState,
+    modified,
+    hiddenEdgeCount,
+    canUndo,
+    canRedo,
+    undo,
+    redo,
+    resetLayout,
+    restoreHiddenEdges,
+    exportLayout,
+    importLayout,
+    setEdgeWaypoints,
+    setNodePosition,
+    commitHistory,
+    updatedAt,
+  };
+}
+
+
+

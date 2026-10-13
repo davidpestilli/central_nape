@@ -1,4 +1,4 @@
-import type { ActionFeedback, AvipeApiDashboard, AvipeApiDetail, AvipeApiList, HomeContext, MonitorData } from "./types";
+import type { ActionFeedback, AvipeApiDashboard, AvipeApiDetail, AvipeApiList, FlowLayoutResponse, FlowLayoutSaveResult, HomeContext, MonitorData } from "./types";
 
 async function parseJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -90,8 +90,7 @@ export async function saveRuntimeConfig(payload: Record<string, string | boolean
   return parseJson<ActionFeedback>(response);
 }
 
-export async function fetchAvipeDashboard(): Promise<AvipeApiDashboard> {
-  const response = await fetch("/api/avipe/dashboard/", {
+export async function fetchAvipeDashboard(): Promise<AvipeApiDashboard> {  const response = await fetch("/api/avipe/dashboard/", {
     credentials: "same-origin"
   });
   return parseJson<AvipeApiDashboard>(response);
@@ -110,4 +109,21 @@ export async function fetchAvipeDetail(id: string): Promise<AvipeApiDetail> {
     credentials: "same-origin"
   });
   return parseJson<AvipeApiDetail>(response);
+}
+
+export async function fetchFlowLayout(): Promise<FlowLayoutResponse> {
+  const response = await fetch("/api/fluxo/layout/", {
+    credentials: "same-origin"
+  });
+  return parseJson<FlowLayoutResponse>(response);
+}
+
+export async function saveFlowLayout(payload: FlowLayoutResponse): Promise<FlowLayoutSaveResult> {
+  const response = await fetch("/api/fluxo/layout/salvar/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify(payload)
+  });
+  return parseJson<FlowLayoutSaveResult>(response);
 }

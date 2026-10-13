@@ -14,7 +14,9 @@ from .services import (
     get_avipe_api_list,
     get_log_monitor_data,
     get_remote_head,
+    load_flow_layout_state,
     save_azure_credentials,
+    save_flow_layout_state,
     save_git_pat,
     save_runtime_sites_and_credentials,
 )
@@ -176,3 +178,23 @@ def api_save_runtime_config(request):
     }
     request.session["last_result"] = response_payload
     return JsonResponse(response_payload)
+
+
+def api_flow_layout(request):
+    return JsonResponse(load_flow_layout_state())
+
+
+@csrf_exempt
+@require_POST
+def api_save_flow_layout(request):
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "erro": "JSON invalido."}, status=400)
+
+    try:
+        state = save_flow_layout_state(payload)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+
+    return JsonResponse({"ok": True, "version": state["version"], "updatedAt": state["updatedAt"]})
