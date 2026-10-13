@@ -1,2 +1,3 @@
 django==5.2.17
 markdown==3.10.3
+python-dotenv==1.1.1

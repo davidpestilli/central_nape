@@ -9,6 +9,18 @@ $workerObitosPidFile = Join-Path $runtimeDir "worker_obitos.pid"
 $panelPidFile = Join-Path $runtimeDir "panel.pid"
 $sharedLog = Join-Path $logsDir "avipe.log"
 $panelUrl = "http://127.0.0.1:5000/"
+$environmentHelper = Join-Path $repoRoot "lib_nape_local_env.ps1"
+
+if (Test-Path -LiteralPath $environmentHelper) {
+    . $environmentHelper
+    $napeLocalRoot = $repoRoot
+    while ($napeLocalRoot -and -not (Test-Path -LiteralPath (Join-Path $napeLocalRoot "nape_local.config.json"))) {
+        $napeLocalRoot = Split-Path -Parent $napeLocalRoot
+    }
+    if ($napeLocalRoot) {
+        Import-NapeLocalEnvironment -Root $napeLocalRoot
+    }
+}
 
 function Write-Step {
     param([string] $Message)

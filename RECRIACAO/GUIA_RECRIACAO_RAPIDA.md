@@ -2,8 +2,9 @@
 
 ## Uso mais simples
 
-1. abrir a pasta `NAPE_LOCAL`
-2. garantir as variaveis Azure e `NAPE_AZDO_PAT`
+1. abrir a raiz do projeto `central_nape`
+2. conferir o `.env` local da raiz, com `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+   `AZURE_CLIENT_SECRET` e a credencial Git
 3. rodar:
 
 ```bat
@@ -25,9 +26,22 @@ RECRIACAO\recriar_ambiente_nape_local.bat
 - valida e prepara o `avipe_painel`
 - atualiza `ATIVOS\VERSAO_ATIVA.txt`
 
+O recriador carrega as credenciais desse `.env` sem gravar os valores nas
+variaveis permanentes do Windows. Para a credencial Git, aceita `NAPE_AZDO_PAT`
+ou o nome legado `azure_git_credential`. O arquivo `.env` e local e ignorado
+pelo Git.
+
+Virtualenvs existentes sao verificadas e reparadas para usar Python 3.11; a
+recriacao tambem aceita o caminho de Python instalado no usuario atual.
+
 ## Caminho atual do AVIPE Painel
 
-No ambiente atual, o painel integrado fica em:
+O caminho configurado deve pertencer a esta maquina/usuario. Se `avipe_root_dir`
+ainda apontar para o perfil de outro usuario do Windows, a recriacao prepara o
+NAPE e a central, mas pula o AVIPE Painel e mostra um aviso; ajuste o caminho e
+configure o `config.ini` proprio antes de habilitar essa integracao.
+
+No ambiente originalmente documentado, o painel integrado ficava em:
 
 `C:\Users\dpestilli\projetos\avipe_painel`
 

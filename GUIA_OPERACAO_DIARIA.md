@@ -58,6 +58,13 @@ Se esta for uma nova maquina, ou um novo usuario no mesmo ambiente:
    - `AZURE_CLIENT_SECRET`
 6. salvar tudo localmente no Windows
 
+Para iniciar a central com credenciais locais em arquivo, coloque na raiz de
+`NAPE_LOCAL` um `.env` com `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`,
+`AZURE_CLIENT_SECRET` e a credencial Git. A central aceita `NAPE_AZDO_PAT`
+ou, para compatibilidade com o nome usado neste ambiente, `azure_git_credential`.
+Variaveis ja definidas no processo tem precedencia. O `.env` e local e nao deve
+ser commitado.
+
 Sem essas credenciais:
 
 - a verificacao de novas versoes nao funciona

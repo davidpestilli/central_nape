@@ -1,8 +1,22 @@
+import os
 from pathlib import Path
+
+from dotenv import dotenv_values
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 NAPE_LOCAL_ROOT = BASE_DIR.parent
 LEGACY_FRONTEND_ROOT = BASE_DIR / "Legado" / "Frontend_Django"
+
+_local_env = dotenv_values(NAPE_LOCAL_ROOT / ".env")
+for _name in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "NAPE_AZDO_PAT"):
+    _value = _local_env.get(_name)
+    if _value and not os.environ.get(_name):
+        os.environ[_name] = _value
+
+if not os.environ.get("NAPE_AZDO_PAT"):
+    _git_credential = _local_env.get("azure_git_credential")
+    if _git_credential:
+        os.environ["NAPE_AZDO_PAT"] = _git_credential
 
 SECRET_KEY = 'django-insecure-m2gw9c4b)hj)z$3r=vwzfqzdcnpi@9c+u371eou&_*fbg_7co%'
 DEBUG = True

@@ -17,6 +17,8 @@ $overlayRoot = Join-Path $recriacaoDir "MODELO_LOCAL\nape-api-overlay"
 $panelRoot = Join-Path $root "PAINEL_LOCAL"
 $configLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_config.ps1"
 . $configLibPath
+$envLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_env.ps1"
+. $envLibPath
 
 function Write-Step {
     param([string] $Message)
@@ -190,18 +192,68 @@ function Apply-LocalRuntimeSupport {
     )) {
         Copy-Item -LiteralPath (Join-Path $OverlayPath $name) -Destination (Join-Path $TargetPath $name) -Force
     }
+
+    Copy-Item -LiteralPath $envLibPath -Destination (Join-Path $TargetPath "lib_nape_local_env.ps1") -Force
 }
 
 function Resolve-Python311 {
-    $preferred = "C:\Users\dpestilli\AppData\Local\Python\pythoncore-3.11-64\python.exe"
-    if (Test-Path -LiteralPath $preferred) { return $preferred }
-
     $pyCmd = Get-Command py.exe -ErrorAction SilentlyContinue
     if ($null -ne $pyCmd) {
-        return "py -3.11"
+        $pythonPath = (& $pyCmd.Source -3.11 -c "import sys; print(sys.executable)" 2>$null | Select-Object -Last 1)
+        if ($LASTEXITCODE -eq 0 -and $pythonPath -and (Test-Path -LiteralPath $pythonPath)) {
+            return $pythonPath.Trim()
+        }
+    }
+
+    $pythonCmd = Get-Command python.exe -ErrorAction SilentlyContinue
+    if ($null -ne $pythonCmd) {
+        $pythonPath = (& $pythonCmd.Source -c "import sys; print(sys.executable)" 2>$null | Select-Object -Last 1)
+        $pythonVersion = & $pythonCmd.Source -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>$null
+        if ($LASTEXITCODE -eq 0 -and $pythonVersion -eq "3.11" -and $pythonPath -and (Test-Path -LiteralPath $pythonPath)) {
+            return $pythonPath.Trim()
+        }
     }
 
     throw "Python 3.11 nao foi localizado."
+}
+
+function Ensure-Python311Venv {
+    param(
+        [string] $VenvPath,
+        [string] $ProjectLabel
+    )
+
+    $pythonExe = Join-Path $VenvPath "Scripts\python.exe"
+    $venvIsReady = $false
+    if (Test-Path -LiteralPath $pythonExe) {
+        $versionOutput = & $pythonExe --version 2>&1
+        $venvIsReady = ($LASTEXITCODE -eq 0) -and ($versionOutput -match '^Python 3\.11\.')
+    }
+
+    if (-not $venvIsReady) {
+        $basePython = Resolve-Python311
+        $venvArgs = @("-m", "venv")
+        if (Test-Path -LiteralPath $VenvPath) {
+            Write-Step "Reparando a virtualenv Python 3.11 de $ProjectLabel..."
+            $venvArgs += "--upgrade"
+        }
+        else {
+            Write-Step "Criando virtualenv Python 3.11 de $ProjectLabel..."
+        }
+        $venvArgs += $VenvPath
+        & $basePython @venvArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "Nao foi possivel preparar a virtualenv Python 3.11 de $ProjectLabel."
+        }
+    }
+
+    Assert-Path -Path $pythonExe -Label "Python da virtualenv de $ProjectLabel"
+    $versionOutput = & $pythonExe --version 2>&1
+    if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '^Python 3\.11\.') {
+        throw "A virtualenv de $ProjectLabel nao esta usando Python 3.11."
+    }
+
+    return $pythonExe
 }
 
 function Ensure-VenvAndRequirements {
@@ -211,21 +263,13 @@ function Ensure-VenvAndRequirements {
     $requirementsPath = Join-Path $AdjustedRepoPath "requirements.txt"
     Assert-Path -Path $requirementsPath -Label "requirements.txt"
 
-    if (-not (Test-Path -LiteralPath $venvPath)) {
-        Write-Step "Criando virtualenv Python 3.11..."
-        $py = Resolve-Python311
-        if ($py -eq "py -3.11") {
-            cmd /c "py -3.11 -m venv `"$venvPath`"" | Out-Null
-        } else {
-            & $py -m venv $venvPath
-        }
-    }
-
-    $pythonExe = Join-Path $venvPath "Scripts\python.exe"
-    Assert-Path -Path $pythonExe -Label "Python da virtualenv"
+    $pythonExe = Ensure-Python311Venv -VenvPath $venvPath -ProjectLabel "nape-api"
 
     Write-Step "Instalando dependencias..."
-    & $pythonExe -m pip install -r $requirementsPath | Out-Null
+    & $pythonExe -m pip install -r $requirementsPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao instalar as dependencias do nape-api."
+    }
 }
 
 function Ensure-DjangoProjectReady {
@@ -240,27 +284,25 @@ function Ensure-DjangoProjectReady {
     Assert-Path -Path $managePy -Label "manage.py de $ProjectLabel"
 
     $venvPath = Join-Path $ProjectRoot ".venv"
-    if (-not (Test-Path -LiteralPath $venvPath)) {
-        Write-Step "Criando virtualenv de $ProjectLabel..."
-        $py = Resolve-Python311
-        if ($py -eq "py -3.11") {
-            cmd /c "py -3.11 -m venv `"$venvPath`"" | Out-Null
-        } else {
-            & $py -m venv $venvPath
-        }
-    }
-
-    $pythonExe = Join-Path $venvPath "Scripts\python.exe"
-    Assert-Path -Path $pythonExe -Label "Python da virtualenv de $ProjectLabel"
+    $pythonExe = Ensure-Python311Venv -VenvPath $venvPath -ProjectLabel $ProjectLabel
 
     Write-Step "Instalando dependencias de $ProjectLabel..."
-    & $pythonExe -m pip install -r $requirementsPath | Out-Null
+    & $pythonExe -m pip install -r $requirementsPath
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao instalar as dependencias de $ProjectLabel."
+    }
 
     Write-Step "Validando $ProjectLabel..."
     & $pythonExe $managePy check | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "A validacao de $ProjectLabel falhou."
+    }
 
     Write-Step "Aplicando migracoes de $ProjectLabel..."
     & $pythonExe $managePy migrate | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "As migracoes de $ProjectLabel falharam."
+    }
 }
 
 function Ensure-AvipePanelLatest {
@@ -270,6 +312,26 @@ function Ensure-AvipePanelLatest {
     if (-not $avipeRoot) {
         $avipeRoot = Split-Path -Parent $root
     }
+
+    $currentUserProfile = [System.IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd("\")
+    $configuredUserProfile = [System.IO.Path]::GetFullPath($avipeRoot).TrimEnd("\")
+    if (
+        $configuredUserProfile -match '^[A-Za-z]:\\Users\\[^\\]+(?:\\.*)?$' -and
+        -not (
+            $configuredUserProfile.Equals(
+                $currentUserProfile,
+                [System.StringComparison]::OrdinalIgnoreCase
+            ) -or
+            $configuredUserProfile.StartsWith(
+                "$currentUserProfile\",
+                [System.StringComparison]::OrdinalIgnoreCase
+            )
+        )
+    ) {
+        Write-Step "AVIPE Painel nao preparado: avipe_root_dir aponta para o perfil de outro usuario do Windows. Atualize esse caminho quando configurar a integracao AVIPE nesta maquina."
+        return ""
+    }
+
     Ensure-Dir -Path $avipeRoot
 
     $panelRepoUrl = [string] $Config.avipe_panel_repo_url
@@ -391,7 +453,8 @@ function Append-GeneralMemory {
     param(
         [string] $VersionId,
         [string] $Commit,
-        [string] $Subject
+        [string] $Subject,
+        [bool] $AvipePanelPrepared
     )
     $entry = @(
         "",
@@ -404,12 +467,13 @@ function Append-GeneralMemory {
         "- a rotina usada foi ``RECRIACAO\recriar_ambiente_nape_local.bat``",
         "- a pasta ``ajustado`` foi recriada como espelho da ``base``",
         "- a central ``PAINEL_LOCAL`` tambem foi preparada/validada",
-        "- o ``avipe_painel`` foi tratado como parte do ambiente completo"
+        $(if ($avipePanelPrepared) { "- o ``avipe_painel`` foi preparado" } else { "- a integracao ``avipe_painel`` foi pulada porque seu caminho pertence a outro perfil do Windows" })
     ) -join [Environment]::NewLine
     Add-Content -LiteralPath $generalMemoryPath -Value $entry -Encoding utf8
 }
 
 $config = Load-Config
+Import-NapeLocalEnvironment -Root $root -PatVariableName ([string] $config.pat_env_var)
 Assert-AzureEnv
 Ensure-Dir -Path $versionsDir
 Ensure-Dir -Path $ativosDir
@@ -452,7 +516,7 @@ Ensure-DjangoProjectReady -ProjectRoot $panelRoot -ProjectLabel "Central Operaci
 $avipePanelPath = Ensure-AvipePanelLatest -Config $config
 Ensure-VersionFile -VersionPath $versionPath -VersionId $versionId -Commit $meta.Commit -Branch ([string] $config.branch) -Subject $meta.Subject
 Update-ActivePointers -VersionId $versionId -AdjustedPath $adjustedRoot -BasePath $baseRoot
-Append-GeneralMemory -VersionId $versionId -Commit $meta.Commit -Subject $meta.Subject
+Append-GeneralMemory -VersionId $versionId -Commit $meta.Commit -Subject $meta.Subject -AvipePanelPrepared ([bool] $avipePanelPath)
 
 Write-Step "Ambiente recriado/preparado com sucesso."
 Write-Host ""
@@ -466,8 +530,18 @@ Write-Host ""
 Write-Host "Central local:"
 Write-Host "  $panelRoot"
 Write-Host ""
-Write-Host "AVIPE Painel:"
-Write-Host "  $avipePanelPath"
+if ($avipePanelPath) {
+    if ($avipePanelPath) {
+        Write-Host "AVIPE Painel:"
+        Write-Host "  $avipePanelPath"
+    }
+    else {
+        Write-Host "AVIPE Painel: integracao pulada; falta configurar o caminho deste usuario."
+    }
+}
+else {
+    Write-Host "AVIPE Painel: integracao pulada; falta configurar o caminho deste usuario."
+}
 Write-Host ""
 
 if ($IniciarAoFinal) {

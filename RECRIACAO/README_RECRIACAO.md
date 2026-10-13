@@ -8,6 +8,8 @@ Esta pasta centraliza os materiais usados para recriar o ambiente local do NAPE 
   guia enxuto de reconstrucao do ambiente
 - `CHECKLIST_RECRIACAO_NOVA_MAQUINA.md`
   checklist operacional para montagem em outra maquina
+- `PROCEDIMENTO_RECRIACAO_NOVA_MAQUINA.md`
+  passo a passo detalhado para recriar, validar e iniciar o ambiente
 - `MODELO_LOCAL\`
   arquivos reaproveitaveis que devem ser aplicados sobre uma copia limpa do `nape-api`
 - `recriar_ambiente_nape_local.ps1`
@@ -41,10 +43,21 @@ RECRIACAO\recriar_ambiente_nape_local.bat
 Esse fluxo usa:
 
 - a URL do repositorio em `..\nape_local.config.json`
-- a variavel `NAPE_AZDO_PAT`
+- credenciais locais no `.env` da raiz do projeto (`NAPE_AZDO_PAT` ou `azure_git_credential`)
 - o caminho base do `avipe_painel` em `..\nape_local.config.json`
 - a URL do repositorio do `avipe_painel` em `..\nape_local.config.json`
-- as variaveis Azure do Windows:
+- credenciais Azure (`AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`) no `.env` ou no ambiente do Windows
+
+O `.env` nao e versionado, e o processo tambem carrega essas credenciais ao
+iniciar o NAPE posteriormente. Virtualenvs existentes sao verificadas e
+reparadas para usar Python 3.11.
+
+Se `avipe_root_dir` apontar para o perfil de outro usuario do Windows, o
+recriador pula essa integracao e continua preparando o NAPE e a central. Ajuste
+o caminho e configure o `config.ini` local do AVIPE Painel para habilita-la.
+
+As variaveis esperadas sao:
+
   - `AZURE_TENANT_ID`
   - `AZURE_CLIENT_ID`
   - `AZURE_CLIENT_SECRET`
@@ -96,7 +109,8 @@ Se houver alteracoes locais nessa pasta, a rotina preserva o conteudo existente 
 
 ## Local atual do AVIPE Painel
 
-Hoje, o `avipe_painel` integrado ao ambiente esta fora da pasta `TJSP_AVIPE` e fica em:
+No ambiente originalmente documentado, o `avipe_painel` integrado ficava fora
+da pasta `TJSP_AVIPE` em:
 
 `C:\Users\dpestilli\projetos\avipe_painel`
 
