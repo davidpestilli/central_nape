@@ -2,6 +2,7 @@ import base64
 import json
 import locale
 import os
+from urllib.parse import quote, urlparse, urlunparse
 import re
 import shutil
 import time
@@ -65,14 +66,24 @@ SITE_CREDENTIAL_MAP = {
 }
 
 
-def _run_command(command, cwd=None):
-    completed = subprocess.run(
-        command,
-        cwd=str(cwd) if cwd else None,
-        capture_output=True,
-        text=False,
-        shell=False,
-    )
+def _run_command(command, cwd=None, timeout=None, extra_env=None):
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
+
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(cwd) if cwd else None,
+            capture_output=True,
+            text=False,
+            shell=False,
+            timeout=timeout,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, "Tempo esgotado ao executar comando."
+
     stdout = _decode_command_output(completed.stdout)
     stderr = _decode_command_output(completed.stderr)
     output = stdout + ("\n" + stderr if stderr else "")
@@ -1032,19 +1043,44 @@ def read_markdown(path: Path):
     return markdown.markdown(raw, extensions=["fenced_code", "tables", "nl2br"])
 
 
-def _git_auth_args(config):
+def _normalize_git_repo_url(repo_url: str) -> str:
+    match = re.match(r"^https://[^/@]+@(.+)$", repo_url or "")
+    if match:
+        return f"https://{match.group(1)}"
+    return repo_url
+
+
+def _git_pat(config):
     pat_var = config.get("pat_env_var")
     if not pat_var:
-        return []
+        return ""
 
     pat = read_windows_env(pat_var) or read_windows_env(pat_var.upper()) or read_windows_env(pat_var.lower())
     if not pat:
-        return []
+        pat = read_windows_env("azure_git_credential")
+    return pat or ""
 
-    username = config.get("pat_username") or "pat"
-    header_bytes = f"{username}:{pat}".encode("ascii", errors="ignore")
-    header = base64.b64encode(header_bytes).decode("ascii")
-    return ["-c", f"http.extraheader=AUTHORIZATION: basic {header}"]
+
+def _authenticated_git_repo_url(config):
+    repo_url = _normalize_git_repo_url(config.get("repo_url", ""))
+    pat = _git_pat(config)
+    if not pat:
+        return repo_url
+
+    parsed = urlparse(repo_url)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return repo_url
+
+    netloc = f"{quote(pat, safe='')}@{parsed.hostname}"
+    if parsed.port:
+        netloc = f"{quote(pat, safe='')}@{parsed.hostname}:{parsed.port}"
+    return urlunparse((parsed.scheme, netloc, parsed.path, parsed.params, parsed.query, parsed.fragment))
+
+
+def _git_auth_args(config):
+    if not _git_pat(config):
+        return []
+    return ["-c", "credential.helper=", "-c", "credential.interactive=false"]
 
 
 def get_remote_head(branch_name=None):
@@ -1053,8 +1089,17 @@ def get_remote_head(branch_name=None):
         return None, "Arquivo de configuraÃ§Ã£o do NAPE_LOCAL nÃ£o foi encontrado."
 
     target_branch = branch_name or config.get("branch") or "main"
-    command = ["git", *_git_auth_args(config), "ls-remote", config["repo_url"], f"refs/heads/{target_branch}"]
-    code, output = _run_command(command, cwd=ROOT)
+    repo_url = _authenticated_git_repo_url(config)
+    command = ["git", *_git_auth_args(config), "ls-remote", repo_url, f"refs/heads/{target_branch}"]
+    code, output = _run_command(
+        command,
+        cwd=ROOT,
+        timeout=20,
+        extra_env={
+            "GIT_TERMINAL_PROMPT": "0",
+            "GCM_INTERACTIVE": "Never",
+        },
+    )
     if code != 0:
         return None, output or "NÃ£o foi possÃ­vel consultar o repositÃ³rio remoto."
     if not output:
@@ -1883,6 +1928,24 @@ def open_url(url):
     return CommandResult(True, "PÃ¡gina aberta", f"A pÃ¡gina {url} foi aberta no navegador padrÃ£o.")
 
 
+def _sync_dotenv_value(name: str, value: str):
+    env_path = ROOT / ".env"
+    lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.exists() else []
+    pattern = re.compile(rf"^\s*{re.escape(name)}\s*=")
+    updated = False
+    new_lines = []
+    for line in lines:
+        if pattern.match(line):
+            new_lines.append(f"{name}={value}")
+            updated = True
+        else:
+            new_lines.append(line)
+    if not updated:
+        new_lines.append(f"{name}={value}")
+    env_path.write_text("\n".join(new_lines).rstrip() + "\n", encoding="utf-8")
+    os.environ[name] = value
+
+
 def save_git_pat(pat_value):
     pat_value = (pat_value or "").strip()
     if not pat_value:
@@ -1893,10 +1956,20 @@ def save_git_pat(pat_value):
     if code != 0:
         return CommandResult(False, "Falha ao salvar credencial", "NÃ£o foi possÃ­vel gravar a credencial no Windows do usuÃ¡rio atual.", output)
 
+    try:
+        _sync_dotenv_value(variable_name, pat_value)
+    except OSError as exc:
+        return CommandResult(
+            False,
+            "Credencial parcialmente salva",
+            f"A credencial foi gravada no Windows, mas nao foi possivel atualizar o .env local: {exc}",
+            output,
+        )
+
     return CommandResult(
         True,
         "Credencial salva",
-        f"A credencial foi salva localmente na variÃ¡vel {variable_name} para o usuÃ¡rio atual do Windows.",
+        f"A credencial foi salva na variavel {variable_name} (Windows e .env local).",
     )
 
 

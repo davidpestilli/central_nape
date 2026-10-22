@@ -39,7 +39,7 @@ function Get-LocalRenajudCredenciais {
         return $value
     }
 
-    return "37450364840;Mozart5074!!!"
+    return "37450364840;Bwv1007!!!"
 }
 
 function Get-LocalRenajudClientSecret {

@@ -48,19 +48,26 @@ function Import-NapeLocalEnvironment {
     ) | Select-Object -Unique
 
     foreach ($name in $credentialNames) {
-        $value = Get-NapeEnvironmentValue -Name $name
-        if (-not $value -and $localValues.ContainsKey($name)) {
+        if ($localValues.ContainsKey($name)) {
             $value = [string] $localValues[$name]
+        }
+        else {
+            $value = Get-NapeEnvironmentValue -Name $name
         }
         if ($value) {
             [Environment]::SetEnvironmentVariable($name, $value, "Process")
         }
     }
 
-    if (-not (Get-NapeEnvironmentValue -Name $PatVariableName)) {
-        $gitCredential = Get-NapeEnvironmentValue -Name "azure_git_credential"
-        if ($gitCredential) {
-            [Environment]::SetEnvironmentVariable($PatVariableName, $gitCredential, "Process")
+    if (-not [Environment]::GetEnvironmentVariable($PatVariableName, "Process")) {
+        if ($localValues.ContainsKey("azure_git_credential")) {
+            [Environment]::SetEnvironmentVariable($PatVariableName, [string] $localValues["azure_git_credential"], "Process")
+        }
+        else {
+            $gitCredential = Get-NapeEnvironmentValue -Name "azure_git_credential"
+            if ($gitCredential) {
+                [Environment]::SetEnvironmentVariable($PatVariableName, $gitCredential, "Process")
+            }
         }
     }
 }

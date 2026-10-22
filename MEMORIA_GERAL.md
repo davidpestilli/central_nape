@@ -922,3 +922,13 @@ Situacao no Git: o arquivo esta fora do versionamento (nao rastreado e nao
 ignorado). Os ajustes, portanto, sao locais desta maquina e nao acompanham o
 commit a menos que sejam adicionados de proposito — decisao em aberto para o
 usuario, ja que `ATIVOS/branch_flow_state.json` segue a convencao oposta.
+
+## 2026-10-19 - automação de nova versão
+
+- nova versão preparada: 2026-10-19_9cd3f63
+- commit remoto identificado: 9cd3f6306324870b10e4a0b3c950d1b01155467c
+- resumo do commit:
+  Merged PR 69859: fix(renajud): certidao de erro mostra so RENAJUD, sem '(CNH)'
+- a estrutura `base` e `ajustado` foi criada automaticamente pela rotina da raiz do `NAPE_LOCAL`
+- a nova `ajustado` nasceu da `base`, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação

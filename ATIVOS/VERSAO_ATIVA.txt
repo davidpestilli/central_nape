@@ -1,4 +1,4 @@
-VERSAO_ATIVA=2026-10-07_6951eeb
+VERSAO_ATIVA=2026-10-19_9cd3f63
 TIPO=branch
-BRANCH=hotfix/2026-10-07_6951eeb-telemetria-juntada-atrasada
-CAMINHO=C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-07_6951eeb\branches\hotfix__2026-10-07_6951eeb-telemetria-juntada-atrasada\nape-api
+BRANCH=feature/2026-10-19_9cd3f63-renajud-fontes-coletor
+CAMINHO=C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-19_9cd3f63\branches\feature__2026-10-19_9cd3f63-renajud-fontes-coletor\nape-api

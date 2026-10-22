@@ -14,6 +14,8 @@ $pathsFile = Join-Path $ativosDir "CAMINHOS_UTEIS.md"
 $overlayRoot = Join-Path $root "RECRIACAO\MODELO_LOCAL\nape-api-overlay"
 $configLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_config.ps1"
 . $configLibPath
+$envLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_env.ps1"
+. $envLibPath
 
 function Write-Step {
     param([string] $Message)
@@ -52,34 +54,58 @@ function Get-ActiveInfo {
     return $map
 }
 
-function Get-GitArgsForAuth {
+function Get-GitRemoteUrl {
+    param([string] $RepoUrl)
+
+    if ($RepoUrl -match '^https://[^/@]+@(.+)$') {
+        return "https://$($Matches[1])"
+    }
+
+    return $RepoUrl
+}
+
+function Get-GitPat {
     param($Config)
 
     $patVar = [string] $Config.pat_env_var
     if (-not $patVar) {
+        return ""
+    }
+
+    $pat = Get-NapeEnvironmentValue -Name $patVar
+    if (-not $pat) {
+        $pat = Get-NapeEnvironmentValue -Name "azure_git_credential"
+    }
+
+    return [string] $pat
+}
+
+function Get-GitArgsForAuth {
+    param($Config)
+
+    if (-not (Get-GitPat -Config $Config)) {
         return @()
     }
 
-    $pat = [Environment]::GetEnvironmentVariable($patVar, "Process")
+    return @("-c", "credential.helper=", "-c", "credential.interactive=false")
+}
+
+function Get-GitAuthenticatedRemoteUrl {
+    param($Config)
+
+    $repoUrl = Get-GitRemoteUrl -RepoUrl ([string] $Config.repo_url)
+    $pat = Get-GitPat -Config $Config
     if (-not $pat) {
-        $pat = [Environment]::GetEnvironmentVariable($patVar, "User")
-    }
-    if (-not $pat) {
-        $pat = [Environment]::GetEnvironmentVariable($patVar, "Machine")
-    }
-    if (-not $pat) {
-        return @()
+        return $repoUrl
     }
 
-    $username = [string] $Config.pat_username
-    if (-not $username) {
-        $username = "pat"
+    $escapedPat = [Uri]::EscapeDataString($pat)
+    if ($repoUrl -match '^(https://)(.+)$') {
+        # Azure DevOps aceita o PAT como "usuário" na URL, sem abrir o Git Credential Manager.
+        return "{0}{1}@{2}" -f $Matches[1], $escapedPat, $Matches[2]
     }
 
-    $pair = "{0}:{1}" -f $username, $pat
-    $bytes = [System.Text.Encoding]::ASCII.GetBytes($pair)
-    $header = "AUTHORIZATION: basic {0}" -f [Convert]::ToBase64String($bytes)
-    return @("-c", "http.extraheader=$header")
+    return $repoUrl
 }
 
 function Invoke-GitCapture {
@@ -89,13 +115,29 @@ function Invoke-GitCapture {
     )
 
     $oldPreference = $ErrorActionPreference
+    $oldTerminalPrompt = $env:GIT_TERMINAL_PROMPT
+    $oldGcmInteractive = $env:GCM_INTERACTIVE
     try {
         $ErrorActionPreference = "Continue"
+        $env:GIT_TERMINAL_PROMPT = "0"
+        $env:GCM_INTERACTIVE = "Never"
         $output = & git @Arguments 2>&1
         $exitCode = $LASTEXITCODE
     }
     finally {
         $ErrorActionPreference = $oldPreference
+        if ($null -ne $oldTerminalPrompt) {
+            $env:GIT_TERMINAL_PROMPT = $oldTerminalPrompt
+        }
+        else {
+            Remove-Item -Path Env:GIT_TERMINAL_PROMPT -ErrorAction SilentlyContinue
+        }
+        if ($null -ne $oldGcmInteractive) {
+            $env:GCM_INTERACTIVE = $oldGcmInteractive
+        }
+        else {
+            Remove-Item -Path Env:GCM_INTERACTIVE -ErrorAction SilentlyContinue
+        }
     }
     return [pscustomobject]@{
         ExitCode = $exitCode
@@ -107,22 +149,33 @@ function Get-RemoteHead {
     param($Config)
 
     $gitArgs = @()
-    $gitArgs += Get-GitArgsForAuth -Config $Config
-    $gitArgs += @("ls-remote", [string] $Config.repo_url, ("refs/heads/{0}" -f [string] $Config.branch))
+    $authArgs = Get-GitArgsForAuth -Config $Config
+    if (-not $authArgs -or $authArgs.Count -eq 0) {
+        throw @"
+Credencial Git não encontrada para consultar o Azure DevOps.
+
+Defina $($Config.pat_env_var) no arquivo .env na raiz do NAPE_LOCAL ou nas variáveis
+de ambiente do Windows, com um PAT válido (Code read), e execute a rotina novamente.
+"@
+    }
+
+    $gitArgs += $authArgs
+    $repoUrl = Get-GitAuthenticatedRemoteUrl -Config $Config
+    $gitArgs += @("ls-remote", $repoUrl, ("refs/heads/{0}" -f [string] $Config.branch))
 
     $result = Invoke-GitCapture -Arguments $gitArgs -WorkingDirectory $root
     if ($result.ExitCode -ne 0) {
         throw @"
 Não foi possível consultar a versão mais atual do repositório remoto.
 
-URL usada: $($Config.repo_url)
+URL usada: $(Get-GitRemoteUrl -RepoUrl ([string] $Config.repo_url))
 Branch: $($Config.branch)
 
 Saída do Git:
 $($result.Output)
 
-Se o Git não estiver autenticado nesta máquina, defina a variável de ambiente
-$($Config.pat_env_var) com um PAT do Azure DevOps e rode novamente.
+Confira se o PAT em $($Config.pat_env_var) (.env na raiz) está válido e com permissão Code (read).
+O token criado pelo Git Credential Manager na janela popup não entra automaticamente no .env.
 "@
     }
 
@@ -162,7 +215,8 @@ function Get-CommitMetadata {
 
     $gitArgs = @()
     $gitArgs += Get-GitArgsForAuth -Config $Config
-    $gitArgs += @("ls-remote", [string] $Config.repo_url, $Commit)
+    $repoUrl = Get-GitAuthenticatedRemoteUrl -Config $Config
+    $gitArgs += @("ls-remote", $repoUrl, $Commit)
     $check = Invoke-GitCapture -Arguments $gitArgs -WorkingDirectory $root
     if ($check.ExitCode -ne 0) {
         throw "Não foi possível confirmar o commit remoto '$Commit'."
@@ -173,7 +227,8 @@ function Get-CommitMetadata {
     try {
         $cloneArgs = @()
         $cloneArgs += Get-GitArgsForAuth -Config $Config
-        $cloneArgs += @("clone", "--quiet", "--no-checkout", "--filter=blob:none", "--branch", [string] $Config.branch, [string] $Config.repo_url, $tempDir)
+        $repoUrl = Get-GitAuthenticatedRemoteUrl -Config $Config
+        $cloneArgs += @("clone", "--quiet", "--no-checkout", "--filter=blob:none", "--branch", [string] $Config.branch, $repoUrl, $tempDir)
         $clone = Invoke-GitCapture -Arguments $cloneArgs -WorkingDirectory $root
         if ($clone.ExitCode -ne 0) {
             throw "Não foi possível obter os metadados do commit remoto.`n$($clone.Output)"
@@ -295,7 +350,8 @@ function Clone-BaseVersion {
 
     $gitArgs = @()
     $gitArgs += Get-GitArgsForAuth -Config $Config
-    $gitArgs += @("clone", "--branch", [string] $Config.branch, "--single-branch", [string] $Config.repo_url, $TargetPath)
+    $repoUrl = Get-GitAuthenticatedRemoteUrl -Config $Config
+    $gitArgs += @("clone", "--branch", [string] $Config.branch, "--single-branch", $repoUrl, $TargetPath)
     $clone = Invoke-GitCapture -Arguments $gitArgs -WorkingDirectory $root
     if ($clone.ExitCode -ne 0) {
         throw "Não foi possível baixar a nova versão do repositório.`n$($clone.Output)"
@@ -376,10 +432,10 @@ function Update-GeneralMemory {
 
 ## $(Get-Date -Format "yyyy-MM-dd") - automação de nova versão
 
-- nova versão preparada: `$VersionId`
-- commit remoto identificado: `$Commit`
+- nova versão preparada: $VersionId
+- commit remoto identificado: $Commit
 - resumo do commit:
-  `$Subject`
+  $Subject
 - a estrutura `base` e `ajustado` foi criada automaticamente pela rotina da raiz do `NAPE_LOCAL`
 - a nova `ajustado` nasceu da `base`, sem reaproveitar alterações funcionais da versão ativa anterior
 - a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
@@ -423,6 +479,7 @@ CAMINHO=$AdjustedPath
 }
 
 $config = Load-Config
+Import-NapeLocalEnvironment -Root $root -PatVariableName ([string] $config.pat_env_var)
 $active = Get-ActiveInfo
 $activePath = [string] $active["CAMINHO"]
 Assert-Path -Path $activePath -Label "Caminho da versão ativa"

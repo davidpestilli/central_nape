@@ -1,24 +1,118 @@
 {
-  "status": "idle",
-  "version_id": "",
+  "status": "validated",
+  "version_id": "2026-10-19_9cd3f63",
   "branch_type": "feature",
-  "branch_name": "",
-  "full_branch_name": "",
-  "reason": "",
-  "workspace_path": "",
-  "workspace_path_short": "",
-  "base_commit": "",
-  "selected_files": [],
-  "candidate_files": [],
-  "created_at": "",
-  "running_now": false,
-  "previous_active_info": {},
-  "validation": {
-    "status": "pending",
-    "summary": "A validacao local ainda nao foi executada.",
-    "baseline_source": "",
-    "checks": [],
-    "push_allowed": false
+  "branch_name": "renajud-fontes-coletor",
+  "full_branch_name": "feature/2026-10-19_9cd3f63-renajud-fontes-coletor",
+  "reason": "materializar no Supabase o detalhe veículos/CNH (renajud_fontes) emitido pelo NAPE, sem alterar a agregação bases_*.",
+  "workspace_path": "C:\\Users\\dpestilli\\projetos\\NAPE_LOCAL\\VERSOES\\2026-10-19_9cd3f63\\branches\\feature__2026-10-19_9cd3f63-renajud-fontes-coletor\\nape-api",
+  "workspace_path_short": "NAPE_LOCAL\\VERSOES\\2026-10-19_9cd3f63\\branches\\feature__2026-10-19_9cd3f63-renajud-fontes-coletor\\nape-api",
+  "base_commit": "9cd3f6306324870b10e4a0b3c950d1b01155467c",
+  "selected_files": [
+    {
+      "path": "TELEMETRIA_PAINEL_OPERACIONAL.md",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "main.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "sites/renajud.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "util/metrica_ciclo.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    }
+  ],
+  "candidate_files": [
+    {
+      "path": "TELEMETRIA_PAINEL_OPERACIONAL.md",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "main.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "sites/renajud.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "tests/test_renajud_condutor.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    },
+    {
+      "path": "util/metrica_ciclo.py",
+      "status": "M",
+      "classification": "candidato",
+      "include_by_default": true
+    }
+  ],
+  "created_at": "2026-10-19 17:16:45",
+  "running_now": true,
+  "previous_active_info": {
+    "VERSAO_ATIVA": "2026-10-19_9cd3f63",
+    "TIPO": "ajustado",
+    "CAMINHO": "C:\\Users\\dpestilli\\projetos\\NAPE_LOCAL\\VERSOES\\2026-10-19_9cd3f63\\ajustado\\nape-api"
   },
-  "pushed_at": ""
+  "validation": {
+    "status": "ok",
+    "summary": "A branch local passou na validacao basica e pode seguir para push.",
+    "baseline_source": "versao ajustada de origem (2026-10-19_9cd3f63)",
+    "checks": [
+      {
+        "label": "Aplicacao responde",
+        "status": "ok",
+        "details": "{\"status\":\"ok\"}\n"
+      },
+      {
+        "label": "Worker responde",
+        "status": "ok",
+        "details": "{\"consulta_unica\": {\"concluido_em\": \"2026-10-03T12:33:02.271336Z\", \"habilitado\": true, \"mensagem\": \"Consulta única concluída — veja avipe.log.\", \"solicitado_em\": \"2026-10-03T12:33:00.005912Z\", \"solicitado_por\": \"não identificado\", \"status\": \"concluida\"}, \"controle\": {\"alterado_em\": \"2026-10-03T15:51:43.561538Z\", \"alterado_por\": \"não identificado\", \"habilitado\": true, \"pausado\": false}, \"executando\": true, \"heartbeat_em\": \"2026-10-19T20:17:41.116028Z\", \"iniciado_em\": \"2026-10-19T20:17:41.075599Z\", \"instancia_id\": \"114841da-57fb-4452-8745-854eca9cdc5f\", \"mensagem\": \"Worker em execução.\", \"nome\": \"avipe-local\", \"online\": true, \"pausa_solicitada\": false, \"pausado\": false, \"segundos_desde_heartbeat\": 1, \"status\": \"EXECUTANDO\"}"
+      },
+      {
+        "label": "OTP responde",
+        "status": "ok",
+        "details": "{\"consumido_em\": null, \"expira_em\": \"2026-10-19T20:19:41.488296Z\", \"informado_em\": null, \"informado_por\": null, \"mensagem\": null, \"necessario\": true, \"sistema\": \"RENAJUD\", \"solicitacao_id\": \"e11db6eb-855b-4ea5-9502-f314baae3e55\", \"solicitado_em\": \"2026-10-19T20:17:41.488296Z\", \"status\": \"AGUARDANDO\", \"worker\": {\"consulta_unica\": {\"concluido_em\": \"2026-10-03T12:33:02.271336Z\", \"habilitado\": true, \"mensagem\": \"Consulta única concluída — veja avipe.log.\", \"solicitado_em\": \"2026-10-03T12:33:00.005912Z\", \"solicitado_por\": \"não identificado\", \"status\": \"concluida\"}, \"controle\": {\"alterado_em\": \"2026-10-03T15:51:43.561538Z\", \"alterado_por\": \"não identificado\", \"habilitado\": true, \"pausado\": false}, \"executando\": true, \"heartbeat_em\": \"2026-10-19T20:17:41.116028Z\", \"iniciado_em\": \"2026-10-19T20:17:41.075599Z\", \"instancia_id\": \"114841da-57fb-4452-8745-854eca9cdc5f\", \"mensagem\": \"Worker em execução.\", \"nome\": \"avipe-local\", \"online\": true, \"pausa_solicitada\": false, \"pausado\": false, \"segundos_desde_heartbeat\": 1, \"status\": \"EXECUTANDO\"}}"
+      },
+      {
+        "label": "Equivalencia com o ajustado",
+        "status": "ok",
+        "details": "worker ajustado=True / branch=True; otp ajustado=AGUARDANDO / branch=AGUARDANDO"
+      },
+      {
+        "label": "Retomada do ambiente anterior",
+        "status": "ok",
+        "details": "A central religou a versao que estava ativa antes da validacao."
+      }
+    ],
+    "push_allowed": true
+  },
+  "pushed_at": "2026-10-19 17:18:36",
+  "baseline_version_id": "2026-10-19_9cd3f63",
+  "baseline_path": "C:\\Users\\dpestilli\\projetos\\NAPE_LOCAL\\VERSOES\\2026-10-19_9cd3f63\\ajustado\\nape-api",
+  "baseline_commit": "9cd3f6306324870b10e4a0b3c950d1b01155467c",
+  "commit_hash": "41762d6520d81a744aaf2a54020935b65bb6dad7",
+  "commit_message": "feature: renajud-fontes-coletor",
+  "committed_at": "2026-10-19 17:18:20",
+  "push_remote_name": "origin",
+  "push_remote_url": "https://tjsp@dev.azure.com/tjsp/Nape/_git/nape-api"
 }

@@ -3,9 +3,9 @@
 ## VersÃ£o ativa atual
 
 - ajustado:
-  `C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-07_6951eeb\ajustado\nape-api`
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-19_9cd3f63\ajustado\nape-api`
 - base:
-  `C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-07_6951eeb\base\nape-api`
+  `C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-19_9cd3f63\base\nape-api`
 
 ## Comando principal da versÃ£o ajustada
 
