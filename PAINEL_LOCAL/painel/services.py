@@ -211,6 +211,24 @@ def _build_branch_names(version_id, branch_type, branch_name):
     return normalized_type, normalized_name, full_name, folder_name
 
 
+def _build_branch_commit_message(state):
+    branch_type = (state.get("branch_type") or "feature").strip()
+    branch_name = (state.get("branch_name") or "").strip()
+    reason = (state.get("reason") or "").strip()
+    subject = f"{branch_type}: {branch_name}"
+    if not reason:
+        return subject, ["-m", subject]
+    return f"{subject}\n\n{reason}", ["-m", subject, "-m", reason]
+
+
+def _sync_branch_reason_from_form(state, form_data):
+    if not form_data or "reason" not in form_data:
+        return state
+    state["reason"] = (form_data.get("reason") or "").strip()
+    save_branch_flow_state(state)
+    return state
+
+
 def _get_version_repo_paths(version_id):
     version_id = (version_id or "").strip()
     version_dir = ROOT / "VERSOES" / version_id
@@ -2708,6 +2726,7 @@ def push_branch_workspace():
 def commit_branch_workspace(form_data=None):
     form_data = form_data or {}
     state = load_branch_flow_state()
+    state = _sync_branch_reason_from_form(state, form_data)
     if state.get("status") != "validated" or not state.get("validation", {}).get("push_allowed"):
         return CommandResult(False, "Commit bloqueado", "Execute e aprove a validacao local antes de criar o commit.")
 
@@ -2758,8 +2777,11 @@ def commit_branch_workspace(form_data=None):
     if code != 0:
         return CommandResult(False, "Falha ao selecionar arquivos", output)
 
-    message = f"{state['branch_type']}: {state['branch_name']}"
-    code, output = _run_command(["git", "-C", str(workspace_path), "commit", "-m", message], cwd=ROOT)
+    message, commit_message_args = _build_branch_commit_message(state)
+    code, output = _run_command(
+        ["git", "-C", str(workspace_path), "commit", *commit_message_args],
+        cwd=ROOT,
+    )
     if code != 0:
         return CommandResult(False, "Falha ao criar commit", output)
 

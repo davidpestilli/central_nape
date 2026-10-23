@@ -168,6 +168,7 @@ src/
 - [x] Agrupar botões por fase (Preparar, Executar, Validar, Publicar)
 - [x] Tooltips em botões desabilitados (`TooltipButton` + `title`)
 - [x] Scroll interno na lista de diff e checklist
+- [x] Campo **Motivo** integrado ao commit remoto (assunto `tipo: nome-curto`, corpo = motivo), visivel no Azure DevOps apos push
 
 **Arquivos criados/alterados**
 
@@ -391,3 +392,4 @@ O diagrama resume etapas e decisões do fluxo; detalhes de cache, tentativas, re
 | 2026-09-20 | Fase 5 | Drawer mobile, URL ?tab=, focus-visible, contraste |
 | 2026-10-08 | Fase 6 | Navegacao simplificada, telas OTP/Configuracao extraidas e fluxogramas Enderecos/Obitos com setas, inspetor responsivo e rotas reorganizadas |
 | 2026-10-23 | Fase 7 | Fluxogramas versionados no Supabase, cadastro/import/publicar via IA externa, Salvar layout com revision, modal Como criar? |
+| 2026-10-23 | Branching | Motivo do planejamento passa a compor o corpo da mensagem do commit enviado ao repositorio remoto |

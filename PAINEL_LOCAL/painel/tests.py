@@ -9,6 +9,7 @@ from django.test import SimpleTestCase
 from painel.fluxograma_validation import validate_flow_definition
 from painel.services import (
     SITE_CREDENTIAL_MAP,
+    _build_branch_commit_message,
     _build_branch_names,
     _collect_adjusted_diff,
     _merge_branch_diff_items,
@@ -124,6 +125,32 @@ class BranchFlowHelpersTests(SimpleTestCase):
         self.assertEqual(branch_name, "ajuste-otp")
         self.assertEqual(full_name, "feature/2026-08-26_e25e62c-ajuste-otp")
         self.assertEqual(folder_name, "feature__2026-08-26_e25e62c-ajuste-otp")
+
+    def test_build_branch_commit_message_includes_reason_in_body(self):
+        full_message, git_args = _build_branch_commit_message(
+            {
+                "branch_type": "feature",
+                "branch_name": "renajud-fontes-coletor",
+                "reason": "materializar no Supabase o detalhe veiculos/CNH",
+            }
+        )
+        self.assertEqual(full_message, "feature: renajud-fontes-coletor\n\nmaterializar no Supabase o detalhe veiculos/CNH")
+        self.assertEqual(
+            git_args,
+            [
+                "-m",
+                "feature: renajud-fontes-coletor",
+                "-m",
+                "materializar no Supabase o detalhe veiculos/CNH",
+            ],
+        )
+
+    def test_build_branch_commit_message_without_reason_keeps_subject_only(self):
+        full_message, git_args = _build_branch_commit_message(
+            {"branch_type": "hotfix", "branch_name": "ajuste-otp", "reason": ""}
+        )
+        self.assertEqual(full_message, "hotfix: ajuste-otp")
+        self.assertEqual(git_args, ["-m", "hotfix: ajuste-otp"])
 
     def test_marks_operational_paths(self):
         self.assertTrue(_is_operational_path("iniciar_nape_local.ps1"))

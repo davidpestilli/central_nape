@@ -23,6 +23,8 @@ O campo `tipo da origem` deve ficar como `base` sempre que a branch tiver sido c
 
 Se houve comparacao com a `ajustado` para reaplicar mudancas, isso deve aparecer apenas em `promovido do ajustado`, e nao como origem da branch.
 
+O campo `motivo` deve ser coerente com o corpo da mensagem do commit publicado no Azure DevOps. A central monta o commit com assunto `tipo: nome-curto` e corpo igual ao motivo informado no planejamento (atualizado na hora de criar o commit, se voce revisar o texto).
+
 ## Exemplo
 
 - versao de origem: `2026-08-26_e25e62c`

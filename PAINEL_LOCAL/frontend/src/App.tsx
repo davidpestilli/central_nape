@@ -316,7 +316,10 @@ function App() {
   }
 
   async function handleCommitBranch() {
-    await handleAction("criar_commit_branch_local", branchSelectionPayload());
+    await handleAction("criar_commit_branch_local", {
+      ...branchSelectionPayload(),
+      reason: branchReason,
+    });
   }
 
   async function handleToggleBranchRun() {

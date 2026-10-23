@@ -114,7 +114,7 @@ Acao recomendada:
 - decidir se ela e operacional ou funcional
 - se for apenas operacional, manter fora de branch
 - se for funcional, criar branch a partir da `base` da versao
-- registrar claramente o nome da branch e o motivo
+- registrar claramente o nome da branch e o motivo (o motivo informado na aba Branching tambem vai para o corpo da mensagem do commit no Azure)
 
 ## Regra pratica para branch
 
@@ -141,11 +141,13 @@ Se a resposta for `sim`:
    - correcao funcional
    - experimento
 5. descartar da branch tudo o que for apenas operacional
-6. criar a branch no repositorio da versao a partir do commit da `base`
-7. aplicar somente as mudancas selecionadas
-8. validar o comportamento
-9. registrar a branch no `VERSAO.md` da versao
-10. registrar a decisao na `MEMORIA_GERAL.md`
+6. na central, preencher **Motivo** no planejamento (ele sera reutilizado na mensagem do commit remoto)
+7. criar a branch no repositorio da versao a partir do commit da `base`
+8. aplicar somente as mudancas selecionadas
+9. validar o comportamento
+10. criar o commit da selecao (assunto `tipo: nome-curto`, corpo = motivo) e fazer push
+11. registrar a branch no `VERSAO.md` da versao
+12. registrar a decisao na `MEMORIA_GERAL.md`
 
 ## Atalhos importantes
 

@@ -197,6 +197,12 @@ Esse criterio foi incorporado ao `README_GERAL.md`, ao `GUIA_OPERACAO_DIARIA.md`
 
 O segredo do cliente RENAJUD deve ser referenciado por `kv:<nome>` e nunca gravado diretamente. O cofre local autorizado e `nape-app-kv`; o `nape-hml-kv` exige permissoes RBAC que podem nao existir para a identidade local.
 
+## 2026-10-23 - motivo da branch na mensagem do commit remoto
+
+- problema: o campo **Motivo** da aba Branching ficava apenas em `ATIVOS/branch_flow_state.json` e nao aparecia no historico do Azure DevOps apos o push
+- correcao: ao **Criar commit**, a central grava assunto `tipo: nome-curto` e corpo com o texto do motivo; o frontend reenvia o motivo atualizado do formulario nessa etapa
+- implementacao: `PAINEL_LOCAL/painel/services.py` (`_build_branch_commit_message`, `_sync_branch_reason_from_form`) e `PAINEL_LOCAL/frontend/src/App.tsx`
+
 ## 2026-09-07 - central e fluxo de branch
 
 A central React executa inicio, parada, status e OTP sem abrir uma nova aba. Versoes incompletas nao aparecem como prontas para ativacao.

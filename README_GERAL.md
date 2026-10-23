@@ -259,6 +259,8 @@ O fluxo de branch possui dois modos:
 
 Em ambos os modos, a ordem segura e: preparar, revisar o diff, selecionar arquivos de codigo, criar o workspace, subir, validar, criar o commit da selecao e fazer push. O push fica bloqueado sem validacao aprovada e sem commit.
 
+Na etapa **Planejar**, informe tipo, nome curto e **motivo**. O tipo e o nome curto compoem o nome da branch remota (`tipo/versao-nome-curto`). O motivo passa a integrar a **mensagem do commit** enviada ao Azure DevOps: a primeira linha fica `tipo: nome-curto` (visivel na listagem) e o texto do motivo vira o corpo do commit (visivel ao abrir o commit). Se o motivo for editado depois do planejamento, a versao vigente no formulario e usada na hora de **Criar commit**.
+
 Somente os arquivos selecionados entram no commit. Os scripts locais `iniciar_nape_local.ps1`, `parar_nape_local.ps1` e `status_nape_local.ps1` sao necessarios para execucao, mas nao devem ser publicados com o codigo do bot.
 
 ## Baseline da validacao
