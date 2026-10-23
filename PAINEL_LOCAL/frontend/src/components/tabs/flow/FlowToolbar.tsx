@@ -52,11 +52,16 @@ function describeSaveState(controller: FlowLayoutController): string {
     case "saved":
       return controller.updatedAt ? `Salvo em ${controller.updatedAt.replace("T", " ")}` : "Ajustes salvos";
     case "error":
-      return "Nao foi possivel salvar no projeto (mantido neste navegador)";
+      return controller.dirty
+        ? "Conflito ou falha ao salvar (revise e tente de novo)"
+        : "Nao foi possivel sincronizar com o servidor";
     case "offline":
-      return "Backend indisponivel: ajustes apenas neste navegador";
+      return "Backend indisponivel: rascunho apenas neste navegador";
     default:
-      return controller.modified ? "Ajustes locais pendentes" : "Layout padrao do codigo";
+      if (controller.dirty) {
+        return "Alteracoes nao salvas";
+      }
+      return controller.modified ? "Layout ajustado" : "Layout padrao";
   }
 }
 
@@ -206,6 +211,13 @@ export function FlowToolbar({ controller, definition, expanded, onToggleExpanded
 
           {controller.editing ? (
             <div className="flex flex-wrap items-center gap-1.5">
+              <ToolButton
+                label="Salvar"
+                onClick={() => void controller.saveLayout()}
+                disabled={!controller.dirty || controller.saveState === "saving"}
+                active={controller.dirty}
+                title="Gravar layout no Supabase"
+              />
               <ToolButton label="Desfazer" onClick={controller.undo} disabled={!controller.canUndo} />
               <ToolButton label="Refazer" onClick={controller.redo} disabled={!controller.canRedo} />
               <ToolButton label="Exportar" onClick={controller.exportLayout} title="Baixar os ajustes em JSON" />
@@ -239,9 +251,13 @@ export function FlowToolbar({ controller, definition, expanded, onToggleExpanded
           >
             {message || describeSaveState(controller)}
           </span>
-          {controller.modified ? (
+          {controller.dirty ? (
             <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
-              layout ajustado
+              nao salvo
+            </span>
+          ) : controller.modified ? (
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+              layout salvo
             </span>
           ) : null}
           <ToolButton

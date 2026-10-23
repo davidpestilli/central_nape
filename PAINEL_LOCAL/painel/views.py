@@ -1,11 +1,22 @@
 import json
 
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST
 
+from .fluxograma_store import FluxogramaNotFoundError
+from .fluxograma_services import (
+    build_ia_package,
+    build_ia_package_zip,
+    get_flow_document,
+    import_definition,
+    list_flow_documents,
+    publish_flow,
+    register_draft,
+    save_flow_layout,
+)
 from .services import (
     build_home_context,
     execute_named_action,
@@ -198,3 +209,112 @@ def api_save_flow_layout(request):
         return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
 
     return JsonResponse({"ok": True, "version": state["version"], "updatedAt": state["updatedAt"]})
+
+
+def api_flow_documents(request):
+    include_drafts = request.GET.get("include_drafts", "1") not in ("0", "false", "no")
+    return JsonResponse(list_flow_documents(include_drafts=include_drafts))
+
+
+def api_flow_document_detail(request, version_id, flow_key):
+    try:
+        payload = get_flow_document(version_id, flow_key)
+    except FluxogramaNotFoundError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=404)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **payload})
+
+
+@csrf_exempt
+@require_POST
+def api_flow_document_create(request):
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "erro": "JSON invalido."}, status=400)
+    version_id = payload.get("version_id", "")
+    flow_key = payload.get("flow_key", "")
+    try:
+        result = register_draft(version_id, flow_key)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **result})
+
+
+@csrf_exempt
+@require_POST
+def api_flow_document_import(request, version_id, flow_key):
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "erro": "JSON invalido."}, status=400)
+    try:
+        result = import_definition(version_id, flow_key, payload)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **result})
+
+
+@csrf_exempt
+@require_POST
+def api_flow_document_publish(request, version_id, flow_key):
+    try:
+        result = publish_flow(version_id, flow_key)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+    return JsonResponse({"ok": True, **result})
+
+
+def api_flow_document_package(request, version_id, flow_key):
+    as_zip = request.GET.get("format") == "zip"
+    try:
+        if as_zip:
+            content = build_ia_package_zip(version_id, flow_key)
+            response = HttpResponse(content, content_type="application/zip")
+            response["Content-Disposition"] = f'attachment; filename="fluxo-{version_id}-{flow_key}.zip"'
+            return response
+        return JsonResponse({"ok": True, "package": build_ia_package(version_id, flow_key)})
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+
+
+def api_flow_document_layout_get(request, version_id, flow_key):
+    try:
+        payload = get_flow_document(version_id, flow_key)
+    except Exception as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=404)
+    doc = payload["document"]
+    return JsonResponse(
+        {
+            "ok": True,
+            "revision": doc["revision"],
+            "updatedAt": doc["updated_at"],
+            "layout": doc["layout"],
+            "status": doc["status"],
+        }
+    )
+
+
+@csrf_exempt
+@require_POST
+def api_flow_document_layout_put(request, version_id, flow_key):
+    try:
+        payload = json.loads(request.body.decode("utf-8") or "{}")
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "erro": "JSON invalido."}, status=400)
+    layout = payload.get("layout")
+    if not isinstance(layout, dict):
+        return JsonResponse({"ok": False, "erro": "Informe layout."}, status=400)
+    try:
+        expected_revision = int(payload.get("revision"))
+    except (TypeError, ValueError):
+        return JsonResponse({"ok": False, "erro": "Informe revision."}, status=400)
+    try:
+        result = save_flow_layout(version_id, flow_key, layout, expected_revision)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "erro": str(exc)}, status=400)
+    if result.get("conflict"):
+        return JsonResponse({"ok": False, "conflict": True, **result}, status=409)
+    doc = result["document"]
+    return JsonResponse({"ok": True, "revision": doc["revision"], "updatedAt": doc["updated_at"]})

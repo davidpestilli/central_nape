@@ -430,7 +430,7 @@ function App() {
             <MonitorTab monitorData={monitorData} onRefresh={refreshMonitor} />
           ) : null}
 
-          {activeTab === "regras" ? <RulesTab /> : null}
+          {activeTab === "regras" ? <RulesTab activeVersionId={context.version_id} /> : null}
 
           {activeTab === "otp" ? (
             <OtpTab otpUrl={context.otp_url} runningAction={runningAction} onAction={handleAction} />

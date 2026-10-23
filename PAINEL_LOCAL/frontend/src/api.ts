@@ -1,4 +1,18 @@
-import type { ActionFeedback, AvipeApiDashboard, AvipeApiDetail, AvipeApiList, FlowLayoutResponse, FlowLayoutSaveResult, HomeContext, MonitorData } from "./types";
+import type {
+  ActionFeedback,
+  AvipeApiDashboard,
+  AvipeApiDetail,
+  AvipeApiList,
+  FlowDocumentDetailResponse,
+  FlowDocumentLayoutResponse,
+  FlowDocumentLayoutSaveResult,
+  FlowDocumentRecord,
+  FlowDocumentsResponse,
+  FlowLayoutResponse,
+  FlowLayoutSaveResult,
+  HomeContext,
+  MonitorData,
+} from "./types";
 
 async function parseJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -126,4 +140,96 @@ export async function saveFlowLayout(payload: FlowLayoutResponse): Promise<FlowL
     body: JSON.stringify(payload)
   });
   return parseJson<FlowLayoutSaveResult>(response);
+}
+
+export async function fetchFlowDocuments(includeDrafts = true): Promise<FlowDocumentsResponse> {
+  const query = includeDrafts ? "" : "?include_drafts=0";
+  const response = await fetch(`/api/fluxo/documentos/${query}`, { credentials: "same-origin" });
+  return parseJson<FlowDocumentsResponse>(response);
+}
+
+export async function fetchFlowDocument(versionId: string, flowKey: string): Promise<FlowDocumentDetailResponse> {
+  const response = await fetch(
+    `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/`,
+    { credentials: "same-origin" },
+  );
+  return parseJson<FlowDocumentDetailResponse>(response);
+}
+
+export async function createFlowDocumentDraft(versionId: string, flowKey: string): Promise<{ ok: boolean; document: FlowDocumentRecord; erro?: string }> {
+  const response = await fetch("/api/fluxo/documentos/criar/", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify({ version_id: versionId, flow_key: flowKey }),
+  });
+  return parseJson(response);
+}
+
+export async function importFlowDefinition(
+  versionId: string,
+  flowKey: string,
+  definition: Record<string, unknown>,
+): Promise<{ ok: boolean; document: FlowDocumentRecord; erro?: string }> {
+  const response = await fetch(
+    `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/importar/`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: buildPostHeaders(),
+      body: JSON.stringify(definition),
+    },
+  );
+  return parseJson(response);
+}
+
+export async function publishFlowDocument(
+  versionId: string,
+  flowKey: string,
+): Promise<{ ok: boolean; document: FlowDocumentRecord; erro?: string }> {
+  const response = await fetch(
+    `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/publicar/`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: buildPostHeaders(),
+    },
+  );
+  return parseJson(response);
+}
+
+export async function fetchFlowDocumentLayout(versionId: string, flowKey: string): Promise<FlowDocumentLayoutResponse> {
+  const response = await fetch(
+    `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/layout/`,
+    { credentials: "same-origin" },
+  );
+  return parseJson<FlowDocumentLayoutResponse>(response);
+}
+
+export async function saveFlowDocumentLayout(
+  versionId: string,
+  flowKey: string,
+  revision: number,
+  layout: Record<string, unknown>,
+): Promise<FlowDocumentLayoutSaveResult> {
+  const response = await fetch(
+    `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/layout/salvar/`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: buildPostHeaders(),
+      body: JSON.stringify({ revision, layout }),
+    },
+  );
+  const payload = (await response.json()) as FlowDocumentLayoutSaveResult;
+  if (!response.ok && !payload.conflict) {
+    const erro = (payload as { erro?: string }).erro;
+    throw new Error(typeof erro === "string" ? erro : `Falha HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+export function flowDocumentPackageUrl(versionId: string, flowKey: string, asZip = true): string {
+  const base = `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/pacote/`;
+  return asZip ? `${base}?format=zip` : base;
 }

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
+from painel.fluxograma_validation import validate_flow_definition
 from painel.services import (
     SITE_CREDENTIAL_MAP,
     _build_branch_names,
@@ -223,3 +224,37 @@ class BranchFlowHelpersTests(SimpleTestCase):
             self.assertTrue(
                 any(item["path"] == "config.ini.example" for item in state["selected_files"])
             )
+
+
+class FlowDefinitionValidationTests(SimpleTestCase):
+    def test_rejects_missing_phases(self):
+        errors = validate_flow_definition({"schema_version": 1, "label": "x", "title": "t", "subtitle": "s", "nodes": [], "edges": []})
+        self.assertTrue(any("phases" in item for item in errors))
+
+    def test_rejects_ghost_nodes(self):
+        payload = {
+            "schema_version": 1,
+            "label": "x",
+            "title": "t",
+            "subtitle": "s",
+            "phases": [{"id": "f1", "title": "F", "eyebrow": "1", "summary": "s", "band": "b", "dot": "d"}],
+            "nodes": [
+                {
+                    "id": "ghost-in-f1",
+                    "type": "operation",
+                    "position": {"x": 0, "y": 0},
+                    "data": {
+                        "kind": "start",
+                        "phaseId": "f1",
+                        "title": "t",
+                        "eyebrow": "e",
+                        "summary": "s",
+                        "details": [],
+                        "source": "main.py",
+                    },
+                }
+            ],
+            "edges": [],
+        }
+        errors = validate_flow_definition(payload)
+        self.assertTrue(any("ghost" in item for item in errors))

@@ -10,8 +10,7 @@ import {
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchFlowLayout, saveFlowLayout } from "../../../api";
-import { flowDefinitions } from "./flowDefaults";
+import { fetchFlowDocumentLayout, saveFlowDocumentLayout } from "../../../api";
 import { extractOverlay, mergeFlow, overlaysEqual } from "./flowLayout";
 import { computeLaneY } from "./flowLanes";
 import { buildPhaseMap, buildSentinelBlueprint } from "./flowPhaseView";
@@ -29,9 +28,14 @@ import {
   type Waypoint,
 } from "./flowTypes";
 
-const CACHE_PREFIX = "nape.fluxo.layout";
+const DRAFT_PREFIX = "nape.fluxo.draft";
 const HISTORY_LIMIT = 40;
-const AUTOSAVE_DELAY = 900;
+const DRAFT_DEBOUNCE_MS = 400;
+
+export interface FlowDocumentKey {
+  versionId: string;
+  flowKey: FlowId;
+}
 
 export type FlowSaveState = "idle" | "saving" | "saved" | "error" | "offline";
 
@@ -92,6 +96,10 @@ export interface FlowLayoutController {
   setNodePosition: (nodeId: string, position: { x: number; y: number }, source: "flow" | "map") => void;
   commitHistory: () => void;
   updatedAt: string;
+  dirty: boolean;
+  saveLayout: () => Promise<void>;
+  discardDraft: () => void;
+  revision: number;
 }
 
 /**
@@ -122,9 +130,16 @@ function normalizeOverlay(value: unknown): FlowOverlay {
  * aproveitado; quando nao permite, e descartado em vez de aplicado no lugar
  * errado.
  */
-function readCache(flowId: FlowId): FlowOverlay | undefined {
+function draftStorageKey(key: FlowDocumentKey): string {
+  return `${DRAFT_PREFIX}.${key.versionId}.${key.flowKey}`;
+}
+
+function readDraft(key: FlowDocumentKey | null): FlowOverlay | undefined {
+  if (!key) {
+    return undefined;
+  }
   try {
-    const raw = window.localStorage.getItem(`${CACHE_PREFIX}.${flowId}`);
+    const raw = window.localStorage.getItem(draftStorageKey(key));
     if (!raw) {
       return undefined;
     }
@@ -134,17 +149,23 @@ function readCache(flowId: FlowId): FlowOverlay | undefined {
   }
 }
 
-function writeCache(flowId: FlowId, overlay: FlowOverlay): void {
+function writeDraft(key: FlowDocumentKey | null, overlay: FlowOverlay): void {
+  if (!key) {
+    return;
+  }
   try {
-    window.localStorage.setItem(`${CACHE_PREFIX}.${flowId}`, JSON.stringify(overlay));
+    window.localStorage.setItem(draftStorageKey(key), JSON.stringify(overlay));
   } catch {
-    /* cache local indisponivel: a gravacao no servidor continua valendo */
+    /* rascunho local indisponivel */
   }
 }
 
-function clearCache(flowId: FlowId): void {
+function clearDraft(key: FlowDocumentKey | null): void {
+  if (!key) {
+    return;
+  }
   try {
-    window.localStorage.removeItem(`${CACHE_PREFIX}.${flowId}`);
+    window.localStorage.removeItem(draftStorageKey(key));
   } catch {
     /* ignora */
   }
@@ -189,15 +210,15 @@ function reconcile<T extends { id: string }>(
   return same ? null : next;
 }
 
-export function useFlowLayout(flowId: FlowId): FlowLayoutController {
-  const definition = flowDefinitions[flowId];
+export function useFlowLayout(definition: FlowDefinition, documentKey: FlowDocumentKey | null): FlowLayoutController {
+  const flowId = definition.id;
 
   // Padrao inicial (sem estado ainda): necessario para montar o primeiro render.
   const initialBlueprint = useMemo(
     () => buildSentinelBlueprint(definition, definition.nodes, definition.edges),
     [definition],
   );
-  const cachedOverlay = useMemo(() => readCache(flowId) ?? EMPTY_OVERLAY, [flowId]);
+  const cachedOverlay = useMemo(() => readDraft(documentKey) ?? EMPTY_OVERLAY, [documentKey]);
   const initialFull = useMemo(() => withSentinels(definition, initialBlueprint), [definition, initialBlueprint]);
   const initial = useMemo(() => mergeFlow(initialFull, cachedOverlay), [initialFull, cachedOverlay]);
   const initialMap = useMemo(
@@ -215,6 +236,7 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
   const [editing, setEditing] = useState(false);
   const [saveState, setSaveState] = useState<FlowSaveState>("idle");
   const [updatedAt, setUpdatedAt] = useState("");
+  const [revision, setRevision] = useState(1);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryState>({ items: [cachedOverlay], index: 0 });
 
@@ -343,45 +365,13 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
   }, [edges, fullDefinition, mapNodeOverrides, nodes]);
 
   const overlayRef = useRef(overlay);
-  const savedRef = useRef<FlowOverlay>(cachedOverlay);
+  const savedRef = useRef<FlowOverlay>(EMPTY_OVERLAY);
   const hydratedRef = useRef(false);
-  /** Ajuste ainda nao gravado; usado para nao perder nada ao sair da aba. */
-  const pendingRef = useRef<FlowOverlay | null>(null);
-  const unmountingRef = useRef(false);
+  const revisionRef = useRef(1);
 
   useEffect(() => {
     overlayRef.current = overlay;
   }, [overlay]);
-
-  // Precisa vir antes do efeito de autosave: no desmonte os cleanups rodam na
-  // ordem de declaracao, e o de autosave consulta esta marca para gravar o que
-  // estava pendente em vez de simplesmente cancelar o timer.
-  useEffect(
-    () => () => {
-      unmountingRef.current = true;
-    },
-    [],
-  );
-
-  const persist = useCallback(
-    async (next: FlowOverlay) => {
-      setSaveState("saving");
-      writeCache(flowId, next);
-      try {
-        const result = await saveFlowLayout({
-          version: 1,
-          updatedAt: new Date().toISOString(),
-          flows: { [flowId]: next },
-        });
-        savedRef.current = next;
-        setUpdatedAt(result.updatedAt ?? new Date().toISOString());
-        setSaveState("saved");
-      } catch {
-        setSaveState("error");
-      }
-    },
-    [flowId],
-  );
 
   const applyOverlay = useCallback(
     (next: FlowOverlay) => {
@@ -397,42 +387,106 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
     [definition, fullDefinition, setEdges, setMapNodes, setNodes],
   );
 
-  // Carrega o que ja foi salvo no projeto (o cache local apenas evita o piscar).
+  const saveLayout = useCallback(async () => {
+    if (!documentKey) {
+      return;
+    }
+    const next = overlayRef.current;
+    setSaveState("saving");
+    try {
+      const result = await saveFlowDocumentLayout(
+        documentKey.versionId,
+        documentKey.flowKey,
+        revisionRef.current,
+        next as unknown as Record<string, unknown>,
+      );
+      if (result.conflict && result.document) {
+        const remote = normalizeOverlay(result.document.layout);
+        savedRef.current = remote;
+        revisionRef.current = result.document.revision;
+        setRevision(result.document.revision);
+        applyOverlay(remote);
+        clearDraft(documentKey);
+        setSaveState("error");
+        return;
+      }
+      if (!result.ok) {
+        setSaveState("error");
+        return;
+      }
+      savedRef.current = next;
+      if (typeof result.revision === "number") {
+        revisionRef.current = result.revision;
+        setRevision(result.revision);
+      }
+      setUpdatedAt(result.updatedAt ?? new Date().toISOString());
+      clearDraft(documentKey);
+      setSaveState("saved");
+    } catch {
+      setSaveState("error");
+    }
+  }, [applyOverlay, documentKey]);
+
+  const discardDraft = useCallback(() => {
+    clearDraft(documentKey);
+    applyOverlay(savedRef.current);
+    setSaveState("idle");
+  }, [applyOverlay, documentKey]);
+
   useEffect(() => {
+    hydratedRef.current = false;
+    savedRef.current = EMPTY_OVERLAY;
+    setSaveState("idle");
+    setUpdatedAt("");
+    revisionRef.current = 1;
+    setRevision(1);
+  }, [documentKey?.versionId, documentKey?.flowKey, definition.id]);
+
+  useEffect(() => {
+    if (!documentKey) {
+      hydratedRef.current = true;
+      applyOverlay(EMPTY_OVERLAY);
+      return;
+    }
     let active = true;
     void (async () => {
       try {
-        const state = await fetchFlowLayout();
+        const state = await fetchFlowDocumentLayout(documentKey.versionId, documentKey.flowKey);
         if (!active) {
           return;
         }
-        const serverOverlay = normalizeOverlay(state.flows?.[flowId]);
-        const serverIsEmpty = overlaysEqual(serverOverlay, EMPTY_OVERLAY);
-        const cacheHasWork = !overlaysEqual(cachedOverlay, EMPTY_OVERLAY);
-
-        if (serverIsEmpty && cacheHasWork) {
-          // O projeto nao tem nada gravado mas o navegador tem: o ajuste local e
-          // mais novo (gravacao anterior falhou). Mantem e tenta gravar de novo,
-          // em vez de descartar o trabalho do usuario.
-          hydratedRef.current = true;
-          setUpdatedAt(state.updatedAt ?? "");
-          void persist(cachedOverlay);
-          setSaveState("idle");
-          return;
-        }
-
+        const serverOverlay = normalizeOverlay(state.layout);
+        const draft = readDraft(documentKey);
         savedRef.current = serverOverlay;
-        hydratedRef.current = true;
+        revisionRef.current = state.revision;
+        setRevision(state.revision);
         setUpdatedAt(state.updatedAt ?? "");
-        if (!overlaysEqual(serverOverlay, cachedOverlay)) {
+        hydratedRef.current = true;
+
+        let overlayToApply = serverOverlay;
+        if (draft && !overlaysEqual(draft, serverOverlay)) {
+          const restore = window.confirm(
+            "Existem alteracoes de layout nao salvas neste navegador. Restaurar o rascunho local?",
+          );
+          if (restore) {
+            overlayToApply = draft;
+          } else {
+            clearDraft(documentKey);
+          }
+        }
+        if (!overlaysEqual(overlayToApply, cachedOverlay) || !overlaysEqual(overlayToApply, EMPTY_OVERLAY)) {
+          applyOverlay(overlayToApply);
+        } else if (!overlaysEqual(serverOverlay, cachedOverlay)) {
           applyOverlay(serverOverlay);
-          writeCache(flowId, serverOverlay);
         }
         setSaveState("idle");
       } catch {
         if (active) {
           hydratedRef.current = true;
           setSaveState("offline");
+          if (!overlaysEqual(cachedOverlay, EMPTY_OVERLAY)) {
+            applyOverlay(cachedOverlay);
+          }
         }
       }
     })();
@@ -440,56 +494,35 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flowId]);
+  }, [documentKey?.versionId, documentKey?.flowKey, definition.id]);
 
   useEffect(() => {
-    if (!hydratedRef.current || overlaysEqual(overlay, savedRef.current)) {
-      pendingRef.current = null;
+    if (!hydratedRef.current || !documentKey) {
       return;
     }
-    pendingRef.current = overlay;
+    if (overlaysEqual(overlay, savedRef.current)) {
+      clearDraft(documentKey);
+      return;
+    }
     const timer = window.setTimeout(() => {
-      pendingRef.current = null;
-      void persist(overlay);
-    }, AUTOSAVE_DELAY);
-    return () => {
-      window.clearTimeout(timer);
-      // Sair da aba antes do debounce nao pode descartar o ajuste: grava agora.
-      if (unmountingRef.current) {
-        pendingRef.current = null;
-        void persist(overlay);
-      }
-    };
-  }, [overlay, persist]);
+      writeDraft(documentKey, overlay);
+    }, DRAFT_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [documentKey, overlay]);
 
-  // Fechar ou recarregar a pagina tambem nao pode perder o ajuste pendente.
+  const dirty = useMemo(() => !overlaysEqual(overlay, savedRef.current), [overlay]);
+
   useEffect(() => {
-    const flush = () => {
-      const pending = pendingRef.current;
-      if (!pending) {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (!dirty) {
         return;
       }
-      pendingRef.current = null;
-      writeCache(flowId, pending);
-      const payload = {
-        version: 1,
-        updatedAt: new Date().toISOString(),
-        flows: { [flowId]: pending },
-      };
-      try {
-        const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
-        navigator.sendBeacon?.("/api/fluxo/layout/salvar/", blob);
-      } catch {
-        /* sem beacon: o cache local ja guardou o ajuste */
-      }
+      event.preventDefault();
+      event.returnValue = "";
     };
-    window.addEventListener("pagehide", flush);
-    window.addEventListener("beforeunload", flush);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      window.removeEventListener("beforeunload", flush);
-    };
-  }, [flowId]);
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   const commitHistory = useCallback(() => {
     window.setTimeout(() => {
@@ -672,17 +705,9 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
 
   const resetLayout = useCallback(() => {
     applyOverlay(EMPTY_OVERLAY);
-    clearCache(flowId);
-    setUpdatedAt("");
-    setSaveState("saving");
-    void saveFlowLayout({ version: 1, updatedAt: new Date().toISOString(), flows: { [flowId]: EMPTY_OVERLAY } })
-      .then((result) => {
-        savedRef.current = EMPTY_OVERLAY;
-        setUpdatedAt(result.updatedAt ?? "");
-        setSaveState("saved");
-      })
-      .catch(() => setSaveState("error"));
-  }, [applyOverlay, flowId]);
+    writeDraft(documentKey, EMPTY_OVERLAY);
+    setSaveState("idle");
+  }, [applyOverlay, documentKey]);
 
   const restoreHiddenEdges = useCallback(() => {
     setEdges((current) => current.map((edge) => (edge.hidden ? { ...edge, hidden: false } : edge)));
@@ -713,10 +738,10 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
       const source = parsed.flows && typeof parsed.flows === "object" ? parsed.flows[flowId] : parsed;
       const next = normalizeOverlay(source);
       applyOverlay(next);
-      await persist(next);
-      return "Layout importado.";
+      writeDraft(documentKey, next);
+      return "Layout importado (nao salvo no servidor).";
     },
-    [applyOverlay, flowId, persist],
+    [applyOverlay, documentKey],
   );
 
   const focusPhase = useCallback((phaseId: string) => {
@@ -769,6 +794,10 @@ export function useFlowLayout(flowId: FlowId): FlowLayoutController {
     setNodePosition,
     commitHistory,
     updatedAt,
+    dirty,
+    saveLayout,
+    discardDraft,
+    revision,
   };
 }
 

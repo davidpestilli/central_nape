@@ -106,8 +106,16 @@ Estrutura funcional atual:
   backend Django com APIs e servicos operacionais
 - `central_operacional`
   configuracao do projeto Django
+- `docs`
+  documentacao da central (ex.: `FLUXOGRAMAS_VERSIONADOS.md`)
+- `supabase/migrations`
+  SQL das tabelas de fluxogramas versionados
 - `Legado`
   frontend Django antigo preservado fora do fluxo principal
+
+Fluxogramas da aba **Regras do robo** persistem no Supabase por versao de codigo
+(`enderecos` / `obitos`). Ver `PAINEL_LOCAL/docs/FLUXOGRAMAS_VERSIONADOS.md`.
+Requer `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no `.env` da raiz do repositorio.
 
 ### `RECRIACAO`
 

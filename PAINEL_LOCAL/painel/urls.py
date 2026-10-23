@@ -22,6 +22,38 @@ urlpatterns = [
     path("api/config/salvar/", views.api_save_runtime_config, name="api_save_runtime_config"),
     path("api/fluxo/layout/", views.api_flow_layout, name="api_flow_layout"),
     path("api/fluxo/layout/salvar/", views.api_save_flow_layout, name="api_save_flow_layout"),
+    path("api/fluxo/documentos/", views.api_flow_documents, name="api_flow_documents"),
+    path("api/fluxo/documentos/criar/", views.api_flow_document_create, name="api_flow_document_create"),
+    path(
+        "api/fluxo/documentos/<str:version_id>/<str:flow_key>/",
+        views.api_flow_document_detail,
+        name="api_flow_document_detail",
+    ),
+    path(
+        "api/fluxo/documentos/<str:version_id>/<str:flow_key>/importar/",
+        views.api_flow_document_import,
+        name="api_flow_document_import",
+    ),
+    path(
+        "api/fluxo/documentos/<str:version_id>/<str:flow_key>/publicar/",
+        views.api_flow_document_publish,
+        name="api_flow_document_publish",
+    ),
+    path(
+        "api/fluxo/documentos/<str:version_id>/<str:flow_key>/pacote/",
+        views.api_flow_document_package,
+        name="api_flow_document_package",
+    ),
+    path(
+        "api/fluxo/documentos/<str:version_id>/<str:flow_key>/layout/",
+        views.api_flow_document_layout_get,
+        name="api_flow_document_layout_get",
+    ),
+    path(
+        "api/fluxo/documentos/<str:version_id>/<str:flow_key>/layout/salvar/",
+        views.api_flow_document_layout_put,
+        name="api_flow_document_layout_put",
+    ),
     path("legado/acao/", legacy_frontend_views.execute_action, name="legacy_execute_action"),
     path("legado/credencial/salvar/", legacy_frontend_views.save_git_credential, name="legacy_save_git_credential"),
     path("legado/credencial/testar/", legacy_frontend_views.test_git_credential, name="legacy_test_git_credential"),

@@ -11,6 +11,7 @@
 - [ ] Configurar `AZURE_CLIENT_SECRET`
 - [ ] Gerar a propria credencial Git no Azure DevOps
 - [ ] Salvar as credenciais no `.env` local da raiz (`NAPE_AZDO_PAT` ou `azure_git_credential` para Git)
+- [ ] Configurar `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` (fluxogramas da aba Regras do robo; ver `PAINEL_LOCAL/docs/FLUXOGRAMAS_VERSIONADOS.md`)
 - [ ] Confirmar que `.env` nao esta versionado no Git
 - [ ] Rodar `recriar_ambiente_nape_local.bat` na raiz do repositorio
 - [ ] Validar `ATIVOS\VERSAO_ATIVA.txt`
@@ -19,6 +20,8 @@
 - [ ] Validar `http://127.0.0.1:5000/health`
 - [ ] Validar painel e worker
 - [ ] Validar `http://127.0.0.1:8787/api/ping/` e `http://127.0.0.1:5173/`
+- [ ] (Opcional) Na pasta `PAINEL_LOCAL`, rodar `manage.py seed_fluxogramas` se o Supabase ainda nao tiver o baseline
+- [ ] Na aba Regras do robo, conferir Store `supabase` e fluxogramas publicados no seletor
 - [ ] Se a central falhar, conferir logs em `PAINEL_LOCAL\central_react_*.log`
 - [ ] Validar `http://127.0.0.1:8000/health/`
 - [ ] Configurar `avipe_root_dir` para um caminho existente/adequado nesta maquina

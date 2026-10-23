@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NapeFlowDefinition",
+  "type": "object",
+  "required": ["schema_version", "label", "title", "subtitle", "phases", "nodes", "edges"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "label": { "type": "string" },
+    "title": { "type": "string" },
+    "subtitle": { "type": "string" },
+    "phases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "eyebrow", "summary", "band", "dot"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "eyebrow": { "type": "string" },
+          "summary": { "type": "string" },
+          "band": { "type": "string" },
+          "dot": { "type": "string" }
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "type", "position", "data"],
+        "properties": {
+          "id": { "type": "string", "not": { "pattern": "^ghost-" } },
+          "type": { "const": "operation" },
+          "width": { "type": "number" },
+          "position": {
+            "type": "object",
+            "required": ["x", "y"],
+            "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+          },
+          "data": {
+            "type": "object",
+            "required": ["kind", "phaseId", "title", "eyebrow", "summary", "details", "source"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["start", "process", "decision", "warning", "success", "data"]
+              },
+              "phaseId": { "type": "string" },
+              "title": { "type": "string" },
+              "eyebrow": { "type": "string" },
+              "summary": { "type": "string" },
+              "details": { "type": "array", "items": { "type": "string" } },
+              "source": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "source", "target"],
+        "properties": {
+          "id": { "type": "string", "not": { "pattern": "^ghost-edge-" } },
+          "source": { "type": "string" },
+          "target": { "type": "string" },
+          "label": { "type": "string" },
+          "sourceHandle": { "type": "string" },
+          "targetHandle": { "type": "string" },
+          "type": { "type": "string" }
+        }
+      }
+    }
+  }
+}

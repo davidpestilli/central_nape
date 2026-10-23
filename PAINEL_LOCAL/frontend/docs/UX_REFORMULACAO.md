@@ -313,6 +313,24 @@ flowchart TD
 
 O diagrama resume etapas e decisões do fluxo; detalhes de cache, tentativas, regras por tipo de documento, limites de lote e tratamento de falhas permanecem descritos nos nós e no código-fonte referenciado pelo painel.
 
+## Fase 7 — Fluxogramas por versão de código (Supabase) ✅ (implementada)
+
+### Persistência e escopo
+
+- Cada fluxograma publicado pertence a uma **`version_id`** (`VERSOES/…`) e a um **`flow_key`** (`enderecos` | `obitos`).
+- **Definição** (fases, nós, arestas) vem de importação JSON (IA externa) + **Publicar**.
+- **Layout** (arrastes, rótulos, conexões editadas) grava no Supabase só com **Salvar**; controle por **`revision`**.
+- Rascunho não salvo fica em `localStorage`; ao reabrir, o usuário escolhe restaurar ou usar o layout remoto.
+- Seletor na aba lista apenas fluxos **publicados**; rascunhos são geridos na faixa **Novo fluxograma (IA externa)**.
+- Modal **Como criar?** explica cadastro → pacote IA → importar → publicar → layout opcional.
+
+### Operação e documentação
+
+- Backend: rotas `/api/fluxo/documentos/…` (ver `PAINEL_LOCAL/docs/FLUXOGRAMAS_VERSIONADOS.md`).
+- Variáveis: `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no `.env` da raiz do repositório.
+- Seed baseline: `manage.py seed_fluxogramas` (versão `2026-10-07_6951eeb`).
+- APIs legadas `/api/fluxo/layout/` mantidas; a aba Regras usa o modelo versionado.
+
 ### Ajustes de legibilidade e roteamento
 
 - O modo Endereços foi reorganizado com eixo principal vertical e ramificações laterais para lembrete, seleção padrão, PDFs pendentes e reprocessamento.
@@ -372,3 +390,4 @@ O diagrama resume etapas e decisões do fluxo; detalhes de cache, tentativas, re
 | 2026-09-20 | Fase 4 | MonitorTab, toolbar, auto-scroll, rodape operacional |
 | 2026-09-20 | Fase 5 | Drawer mobile, URL ?tab=, focus-visible, contraste |
 | 2026-10-08 | Fase 6 | Navegacao simplificada, telas OTP/Configuracao extraidas e fluxogramas Enderecos/Obitos com setas, inspetor responsivo e rotas reorganizadas |
+| 2026-10-23 | Fase 7 | Fluxogramas versionados no Supabase, cadastro/import/publicar via IA externa, Salvar layout com revision, modal Como criar? |

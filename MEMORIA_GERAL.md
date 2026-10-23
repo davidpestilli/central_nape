@@ -894,34 +894,40 @@ conexoes `a8` e `ghost-edge-f2-a10` compartilham o degrau 366, uma vertical e um
 lateral, o que mostra o agrupamento funcionando). O limite do roteador foi
 confirmado lendo `getPoints` no `@xyflow/system` e medindo o tracado renderizado.
 
-### Onde os ajustes do fluxograma ficam gravados (e o que os apaga)
+### Onde os ajustes do fluxograma ficam gravados (historico ate 2026-10-19)
 
-Confirmacao pedida pelo usuario: "eventualmente o estado volta ao inicial, nao ha
-persistencia permanente?".
+Antes da persistencia versionada no Supabase, os ajustes iam para
+`ATIVOS/flow_layout_state.json` e cache `localStorage` (`nape.fluxo.layout.*`),
+sem ligacao a `version_id`. Esse caminho legado ainda existe nas APIs
+`/api/fluxo/layout/`, mas a aba Regras do robo passou a usar documentos por versao.
 
-Existe persistencia, e ela e permanente no uso normal. Os ajustes ficam em
-`ATIVOS/flow_layout_state.json` (no projeto) com copia espelhada no `localStorage`
-do navegador, e sobrevivem a recarregar a pagina, fechar o navegador, reiniciar a
-central e trocar de aba, nivel ou fase. O arquivo guarda apenas o que difere do
-layout versionado no codigo, entao mudar `flowDefaults.ts` nao apaga ajuste
-nenhum: eles continuam valendo por cima.
+## 2026-10-23 - fluxogramas versionados no Supabase
 
-O que faz voltar ao padrao:
+Implementado o modelo `(version_id, flow_key)` com definicao (IA) e layout (edicao)
+no Supabase, acessado somente pelo Django (`SUPABASE_URL` +
+`SUPABASE_SERVICE_ROLE_KEY` no `.env` da raiz do repositorio).
 
-- botao "Restaurar padrao" (com confirmacao) — intencional;
-- o arquivo ser apagado ou esvaziado no projeto: cai no padrao do codigo. Se o
-  navegador ainda tiver o ajuste no cache, ele MANTEM o trabalho local e regrava
-  (protecao acrescentada nesta mesma rodada de trabalho);
-- outro navegador ou outra maquina sem o arquivo (o cache e local).
+Referencia de construcao: `PAINEL_LOCAL/docs/FLUXOGRAMAS_VERSIONADOS.md`.
 
-Licao operacional registrada: **nao apagar `ATIVOS/flow_layout_state.json` ao
-limpar o ambiente de testes**. Foi isso que fez o fluxo voltar ao estado inicial
-durante o desenvolvimento deste recurso; nao era defeito da persistencia.
+Pontos principais:
 
-Situacao no Git: o arquivo esta fora do versionamento (nao rastreado e nao
-ignorado). Os ajustes, portanto, sao locais desta maquina e nao acompanham o
-commit a menos que sejam adicionados de proposito — decisao em aberto para o
-usuario, ja que `ATIVOS/branch_flow_state.json` segue a convencao oposta.
+1. **Tabelas** `fluxogramas` e `fluxograma_publicacoes` (migration em
+   `PAINEL_LOCAL/supabase/migrations/`).
+2. **Seed** `python manage.py seed_fluxogramas` publica Enderecos e Obitos da versao
+   `2026-10-07_6951eeb` a partir de `painel/data/flow_seed_2026-10-07_6951eeb.json`.
+3. **Nova versao de codigo:** cadastro de rascunho na aba, pacote ZIP para IA,
+   importacao JSON validada, publicacao; modal **Como criar?** documenta o fluxo.
+4. **Layout:** gravacao explicita com botao **Salvar** e `revision` (conflito 409);
+   rascunho local `nape.fluxo.draft.<version>.<flow>` com confirmacao ao restaurar
+   apos F5; sem autosave remoto por arraste.
+5. **Fallback offline:** definicao compilada em `flowDefaults.ts` apenas para
+   `2026-10-07_6951eeb` quando o backend falha.
+6. **Espelho local** `ATIVOS/fluxogramas_mirror.json` quando Supabase nao esta
+   configurado (nao versionar no Git).
+
+Rotas novas sob `/api/fluxo/documentos/`. O arquivo `flow_layout_state.json` deixa
+de ser a fonte da aba, mas pode ser migrado no seed para o layout inicial da versao
+baseline quando existir na maquina.
 
 ## 2026-10-19 - automação de nova versão
 

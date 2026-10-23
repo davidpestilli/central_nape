@@ -12,6 +12,61 @@ export interface FlowLayoutSaveResult {
   updatedAt: string;
 }
 
+export interface FlowDocumentListItem {
+  version_id: string;
+  flow_key: string;
+  status: "rascunho" | "publicado";
+  revision: number;
+  schema_version: number;
+  updated_at: string;
+  has_definition: boolean;
+  version_local: boolean;
+  version_title: string;
+}
+
+export interface FlowDocumentRecord {
+  id: string;
+  version_id: string;
+  flow_key: string;
+  status: "rascunho" | "publicado";
+  definition: Record<string, unknown> | null;
+  layout: Record<string, unknown>;
+  revision: number;
+  schema_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FlowDocumentsResponse {
+  backend: string;
+  items: FlowDocumentListItem[];
+  local_versions: LocalVersionOption[];
+}
+
+export interface FlowDocumentDetailResponse {
+  ok: boolean;
+  backend: string;
+  document: FlowDocumentRecord;
+  version_title: string;
+  version_local: boolean;
+}
+
+export interface FlowDocumentLayoutResponse {
+  ok: boolean;
+  revision: number;
+  updatedAt: string;
+  layout: Record<string, unknown>;
+  status: string;
+}
+
+export interface FlowDocumentLayoutSaveResult {
+  ok: boolean;
+  revision?: number;
+  updatedAt?: string;
+  conflict?: boolean;
+  document?: FlowDocumentRecord;
+}
+
 export interface ChannelOption {
   value: string;
   label: string;

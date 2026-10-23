@@ -7,11 +7,22 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 NAPE_LOCAL_ROOT = BASE_DIR.parent
 LEGACY_FRONTEND_ROOT = BASE_DIR / "Legado" / "Frontend_Django"
 
-_local_env = dotenv_values(NAPE_LOCAL_ROOT / ".env")
-for _name in ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "NAPE_AZDO_PAT"):
+_local_env = {**dotenv_values(BASE_DIR / ".env"), **dotenv_values(NAPE_LOCAL_ROOT / ".env")}
+for _name in (
+    "AZURE_TENANT_ID",
+    "AZURE_CLIENT_ID",
+    "AZURE_CLIENT_SECRET",
+    "NAPE_AZDO_PAT",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "VITE_SUPABASE_URL",
+):
     _value = _local_env.get(_name)
     if _value:
         os.environ[_name] = _value
+
+if not os.environ.get("SUPABASE_URL") and os.environ.get("VITE_SUPABASE_URL"):
+    os.environ["SUPABASE_URL"] = os.environ["VITE_SUPABASE_URL"]
 
 if _local_env.get("azure_git_credential") and not _local_env.get("NAPE_AZDO_PAT"):
     os.environ["NAPE_AZDO_PAT"] = _local_env["azure_git_credential"]
@@ -98,3 +109,6 @@ STATICFILES_DIRS = [LEGACY_FRONTEND_ROOT / 'static']
 SESSION_ENGINE = 'django.contrib.sessions.backends.signed_cookies'
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+
+SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip()
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()

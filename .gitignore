@@ -4,3 +4,8 @@
 /VERSOES/*
 !/VERSOES/.gitkeep
 /FERRAMENTAS/runtime/
+/ATIVOS/fluxogramas_mirror.json
+**/__pycache__/
+*.py[cod]
+PAINEL_LOCAL/central_react_*.log
+PAINEL_LOCAL/frontend/tsconfig.*.tsbuildinfo
