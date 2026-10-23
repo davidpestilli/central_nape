@@ -257,11 +257,31 @@ O fluxo de branch possui dois modos:
 - criar uma nova branch a partir da `base`;
 - trabalhar em uma branch existente, informando o nome completo, como `codex/telemetria-localizadores-hml`.
 
-Em ambos os modos, a ordem segura e: preparar, revisar o diff, selecionar arquivos de codigo, criar o workspace, subir, validar, criar o commit da selecao e fazer push. O push fica bloqueado sem validacao aprovada e sem commit.
+Em ambos os modos, a ordem segura e: preparar, revisar o diff, selecionar arquivos de codigo, criar o workspace, subir, validar, criar o commit da selecao, fazer push e abrir pull request na central. O push fica bloqueado sem validacao aprovada e sem commit. O pull request fica bloqueado sem push concluido.
 
 Na etapa **Planejar**, informe tipo, nome curto e **motivo**. O tipo e o nome curto compoem o nome da branch remota (`tipo/versao-nome-curto`). O motivo passa a integrar a **mensagem do commit** enviada ao Azure DevOps: a primeira linha fica `tipo: nome-curto` (visivel na listagem) e o texto do motivo vira o corpo do commit (visivel ao abrir o commit). Se o motivo for editado depois do planejamento, a versao vigente no formulario e usada na hora de **Criar commit**.
 
 Somente os arquivos selecionados entram no commit. Os scripts locais `iniciar_nape_local.ps1`, `parar_nape_local.ps1` e `status_nape_local.ps1` sao necessarios para execucao, mas nao devem ser publicados com o codigo do bot.
+
+### Pull request (etapa 6 da aba Branching)
+
+Depois do push, a central pode criar pull request no Azure DevOps sem abrir o portal manualmente:
+
+1. marcar a branch alvo: `main`, `dev` ou as duas (quando pedirem publicacao dupla);
+2. preencher **titulo** e **descricao** do PR (campos em branco para voce ou para um agente redigir conforme o trabalho feito);
+3. confirmar **Criar pull request**.
+
+A origem do PR e sempre a branch publicada no fluxo (`full_branch_name`). Os revisores padrao sao fixos na central:
+
+- `plucena@tjsp.jus.br`
+- `ksilva2@tjsp.jus.br`
+- `fesouza@tjsp.jus.br`
+
+Se ja existir PR ativo com a mesma origem e destino, a central reutiliza o link em vez de duplicar. Os links ficam registrados em `ATIVOS/branch_flow_state.json` (`pull_requests`).
+
+O PAT cadastrado na Configuracao precisa permitir push **e** criacao de pull request (escopo tipico: **Code: Read & write**). A URL do repositorio em `nape_local.config.json` / config da central deve ser a do Azure DevOps (`dev.azure.com/.../_git/...`).
+
+Acao backend: `criar_pull_request_branch_local`.
 
 ## Baseline da validacao
 
@@ -276,7 +296,8 @@ Para adicionar um commit em uma branch existente:
 3. informe o nome completo da branch remota;
 4. prepare, crie e valide o workspace;
 5. crie o commit da selecao;
-6. faca o push.
+6. faca o push;
+7. abra o pull request na etapa 6, se a entrega exigir revisao formal.
 
 Esse modo faz checkout de `origin/<branch>` e nao cria uma branch remota nova.
 

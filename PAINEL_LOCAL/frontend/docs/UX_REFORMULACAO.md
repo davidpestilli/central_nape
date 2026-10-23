@@ -163,12 +163,13 @@ src/
 
 **Escopo**
 
-- [x] Stepper horizontal (5 etapas derivadas de `branch_flow.status`)
+- [x] Stepper horizontal (6 etapas derivadas de `branch_flow.status` e `pushed_at`)
 - [x] Layout 2 colunas: esquerda = etapa/ações; direita = Diff | Homologação
 - [x] Agrupar botões por fase (Preparar, Executar, Validar, Publicar)
 - [x] Tooltips em botões desabilitados (`TooltipButton` + `title`)
 - [x] Scroll interno na lista de diff e checklist
 - [x] Campo **Motivo** integrado ao commit remoto (assunto `tipo: nome-curto`, corpo = motivo), visivel no Azure DevOps apos push
+- [x] **Etapa 6 — Pull request**: destino `main` / `dev` / ambos, titulo e descricao em branco na UI, revisores fixos, criacao via REST Azure DevOps apos push
 
 **Arquivos criados/alterados**
 
@@ -182,8 +183,16 @@ src/
 **Stepper**
 
 ```
-① Planejar → ② Criar → ③ Subir/Validar → ④ Revisar diff → ⑤ Push
+① Planejar → ② Criar → ③ Subir/Validar → ④ Revisar diff → ⑤ Push → ⑥ Pull request
 ```
+
+**Etapa 6 (detalhe operacional)**
+
+- Habilitada somente apos `pushed_at` registrado.
+- Checkboxes independentes para `main` e `dev` (publicacao dupla no mesmo clique).
+- Campos **Titulo** (obrigatorio) e **Descricao** (textarea) sem pre-preenchimento automatico a partir do motivo — pensados para redacao manual ou assistida por agente.
+- Revisores exibidos como chips fixos: `plucena@tjsp.jus.br`, `ksilva2@tjsp.jus.br`, `fesouza@tjsp.jus.br`.
+- Acao `criar_pull_request_branch_local`; links salvos em `branch_flow.pull_requests`.
 
 ---
 
@@ -393,3 +402,4 @@ O diagrama resume etapas e decisões do fluxo; detalhes de cache, tentativas, re
 | 2026-10-08 | Fase 6 | Navegacao simplificada, telas OTP/Configuracao extraidas e fluxogramas Enderecos/Obitos com setas, inspetor responsivo e rotas reorganizadas |
 | 2026-10-23 | Fase 7 | Fluxogramas versionados no Supabase, cadastro/import/publicar via IA externa, Salvar layout com revision, modal Como criar? |
 | 2026-10-23 | Branching | Motivo do planejamento passa a compor o corpo da mensagem do commit enviado ao repositorio remoto |
+| 2026-10-23 | Branching | Etapa 6 Pull request: destino main/dev/ambos, titulo e descricao livres, revisores fixos, API Azure DevOps |

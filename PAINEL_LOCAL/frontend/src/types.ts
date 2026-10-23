@@ -139,6 +139,15 @@ export interface BranchFlowVersionOption {
   path_short: string;
 }
 
+export interface BranchFlowPullRequest {
+  target_branch: string;
+  pull_request_id: number;
+  web_url: string;
+  title?: string;
+  created_at?: string;
+  reused_existing?: boolean;
+}
+
 export interface BranchFlowState {
   status: "idle" | "planned" | "created" | "validated";
   version_id: string;
@@ -162,6 +171,8 @@ export interface BranchFlowState {
   workspace_ready: boolean;
   push_remote_name?: string;
   push_remote_url?: string;
+  default_pr_reviewers?: string[];
+  pull_requests?: BranchFlowPullRequest[];
 }
 
 export interface ActionFeedback {

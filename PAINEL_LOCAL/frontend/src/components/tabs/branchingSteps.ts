@@ -6,6 +6,7 @@ export const BRANCH_STEPS = [
   { id: "run", label: "Subir/Validar" },
   { id: "review", label: "Revisar diff" },
   { id: "push", label: "Push" },
+  { id: "pr", label: "Pull request" },
 ] as const;
 
 export function getBranchActiveStepIndex(flow: BranchFlowState): number {
@@ -22,7 +23,10 @@ export function getBranchActiveStepIndex(flow: BranchFlowState): number {
     if (!flow.commit_hash) {
       return 3;
     }
-    return 4;
+    if (!flow.pushed_at) {
+      return 4;
+    }
+    return 5;
   }
   return 0;
 }

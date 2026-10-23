@@ -15,7 +15,7 @@ O frontend Django antigo foi preservado apenas como legado.
 
 1. abrir a central principal com `abrir_central_nape_react.bat`
 2. conferir a versao ativa mostrada na tela
-3. conferir se a credencial Git do Azure DevOps esta cadastrada
+3. conferir se a credencial Git do Azure DevOps esta cadastrada (PAT com permissao de push e de criar pull request)
 4. conferir se as credenciais Azure do usuario tambem estao cadastradas
 5. escolher o canal do dia antes de rodar a rotina:
    - `main` oficial
@@ -146,8 +146,9 @@ Se a resposta for `sim`:
 8. aplicar somente as mudancas selecionadas
 9. validar o comportamento
 10. criar o commit da selecao (assunto `tipo: nome-curto`, corpo = motivo) e fazer push
-11. registrar a branch no `VERSAO.md` da versao
-12. registrar a decisao na `MEMORIA_GERAL.md`
+11. na **Etapa 6 — Pull request** da aba Branching: escolher destino `main`, `dev` ou ambos; preencher titulo e descricao; criar o PR (revisores padrao ja entram automaticamente)
+12. registrar a branch no `VERSAO.md` da versao
+13. registrar a decisao na `MEMORIA_GERAL.md` (incluir links dos PRs quando existirem)
 
 ## Atalhos importantes
 

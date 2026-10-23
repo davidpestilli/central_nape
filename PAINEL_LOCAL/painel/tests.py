@@ -12,7 +12,9 @@ from painel.services import (
     _build_branch_commit_message,
     _build_branch_names,
     _collect_adjusted_diff,
+    _coerce_pr_target_selected,
     _merge_branch_diff_items,
+    _parse_azdo_repo_components,
     _parse_git_porcelain_path,
     _filter_paths_for_git_add,
     refresh_branch_flow_diff,
@@ -285,3 +287,26 @@ class FlowDefinitionValidationTests(SimpleTestCase):
         }
         errors = validate_flow_definition(payload)
         self.assertTrue(any("ghost" in item for item in errors))
+
+
+class AzdoRepoParsingTests(SimpleTestCase):
+    def test_parses_standard_azure_devops_https_url(self):
+        parsed = _parse_azdo_repo_components("https://dev.azure.com/tjsp/Nape/_git/nape-api")
+        self.assertEqual(
+            parsed,
+            {"organization": "tjsp", "project": "Nape", "repository": "nape-api"},
+        )
+
+    def test_parses_embedded_credential_url(self):
+        parsed = _parse_azdo_repo_components("https://token@dev.azure.com/tjsp/Nape/_git/nape-api")
+        self.assertEqual(parsed["repository"], "nape-api")
+
+    def test_rejects_non_azure_host(self):
+        self.assertIsNone(_parse_azdo_repo_components("https://github.com/org/repo.git"))
+
+
+class PullRequestTargetSelectionTests(SimpleTestCase):
+    def test_accepts_main_and_dev_flags(self):
+        self.assertTrue(_coerce_pr_target_selected({"pr_target_main": "true"}, "pr_target_main"))
+        self.assertTrue(_coerce_pr_target_selected({"pr_target_dev": "on"}, "pr_target_dev"))
+        self.assertFalse(_coerce_pr_target_selected({"pr_target_main": "false"}, "pr_target_main"))

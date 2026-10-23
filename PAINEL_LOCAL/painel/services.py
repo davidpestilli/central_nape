@@ -2,7 +2,7 @@ import base64
 import json
 import locale
 import os
-from urllib.parse import quote, urlparse, urlunparse
+from urllib.parse import quote, urlencode, urlparse, urlunparse
 import re
 import shutil
 import time
@@ -265,6 +265,7 @@ def _branch_flow_default_state():
             "push_allowed": False,
         },
         "pushed_at": "",
+        "pull_requests": [],
     }
 
 
@@ -798,6 +799,8 @@ def get_branch_flow_context():
     state["workspace_ready"] = bool(state.get("workspace_path"))
     state["push_remote_name"] = "origin"
     state["push_remote_url"] = config.get("repo_url", "")
+    state["default_pr_reviewers"] = list(DEFAULT_PR_REVIEWERS)
+    state["pull_requests"] = state.get("pull_requests") or []
     state["running_now"] = bool(state.get("running_now")) and active_info.get("TIPO") == "branch" and active_info.get("CAMINHO") == state.get("workspace_path", "")
     return state
 
@@ -1066,6 +1069,171 @@ def _normalize_git_repo_url(repo_url: str) -> str:
     if match:
         return f"https://{match.group(1)}"
     return repo_url
+
+
+DEFAULT_PR_REVIEWERS = (
+    "plucena@tjsp.jus.br",
+    "ksilva2@tjsp.jus.br",
+    "fesouza@tjsp.jus.br",
+)
+
+_AZDO_GIT_PATH = re.compile(
+    r"^/?(?P<org>[^/]+)/(?P<project>[^/]+)/_git/(?P<repo>[^/?#]+)",
+    re.IGNORECASE,
+)
+
+
+def _parse_azdo_repo_components(repo_url: str):
+    normalized = _normalize_git_repo_url(repo_url or "")
+    parsed = urlparse(normalized)
+    hostname = (parsed.hostname or "").lower()
+    if "dev.azure.com" not in hostname:
+        return None
+    match = _AZDO_GIT_PATH.match(parsed.path or "")
+    if not match:
+        return None
+    return {
+        "organization": match.group("org"),
+        "project": match.group("project"),
+        "repository": match.group("repo"),
+    }
+
+
+def _azdo_authorization(pat: str) -> str:
+    token = base64.b64encode(f":{pat}".encode("utf-8")).decode("ascii")
+    return f"Basic {token}"
+
+
+def _azdo_request(pat: str, url: str, method: str = "GET", body=None, timeout: int = 45):
+    headers = {
+        "Authorization": _azdo_authorization(pat),
+        "Accept": "application/json",
+    }
+    payload_bytes = None
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+        payload_bytes = json.dumps(body).encode("utf-8")
+
+    request = urllib.request.Request(url, data=payload_bytes, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read().decode("utf-8", errors="replace")
+            if not raw.strip():
+                return {}
+            return json.loads(raw)
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code}: {detail}") from exc
+
+
+def _azdo_lookup_identity_id(organization: str, email: str, pat: str):
+    url = (
+        f"https://vssps.dev.azure.com/{quote(organization)}/_apis/identities"
+        f"?searchFilter=General&filterValue={quote(email)}&api-version=6.0"
+    )
+    payload = _azdo_request(pat, url)
+    normalized_email = email.strip().lower()
+    for item in payload.get("value") or []:
+        unique_name = (item.get("uniqueName") or "").strip().lower()
+        if unique_name == normalized_email:
+            return item.get("id")
+        properties = item.get("properties") or {}
+        mail = (properties.get("Mail") or {}).get("$value") or ""
+        if str(mail).strip().lower() == normalized_email:
+            return item.get("id")
+    return None
+
+
+def _azdo_pull_request_web_url(organization: str, project: str, repository: str, pull_request_id: int) -> str:
+    return (
+        f"https://dev.azure.com/{organization}/{project}/_git/{repository}"
+        f"/pullrequest/{pull_request_id}"
+    )
+
+
+def _azdo_find_active_pull_request(
+    organization: str,
+    project: str,
+    repository: str,
+    source_branch: str,
+    target_branch: str,
+    pat: str,
+):
+    query = urlencode(
+        {
+            "searchCriteria.sourceRefName": f"refs/heads/{source_branch}",
+            "searchCriteria.targetRefName": f"refs/heads/{target_branch}",
+            "searchCriteria.status": "active",
+            "api-version": "7.1",
+        }
+    )
+    url = (
+        f"https://dev.azure.com/{quote(organization)}/{quote(project)}/_apis/git/repositories/"
+        f"{quote(repository)}/pullrequests?{query}"
+    )
+    payload = _azdo_request(pat, url)
+    values = payload.get("value") or []
+    return values[0] if values else None
+
+
+def _azdo_create_pull_request(
+    organization: str,
+    project: str,
+    repository: str,
+    source_branch: str,
+    target_branch: str,
+    title: str,
+    description: str,
+    reviewer_ids,
+    pat: str,
+):
+    existing = _azdo_find_active_pull_request(
+        organization,
+        project,
+        repository,
+        source_branch,
+        target_branch,
+        pat,
+    )
+    if existing:
+        pr_id = existing.get("pullRequestId")
+        return {
+            "pull_request_id": pr_id,
+            "web_url": _azdo_pull_request_web_url(organization, project, repository, pr_id),
+            "target_branch": target_branch,
+            "reused_existing": True,
+        }
+
+    url = (
+        f"https://dev.azure.com/{quote(organization)}/{quote(project)}/_apis/git/repositories/"
+        f"{quote(repository)}/pullrequests?api-version=7.1"
+    )
+    body = {
+        "sourceRefName": f"refs/heads/{source_branch}",
+        "targetRefName": f"refs/heads/{target_branch}",
+        "title": title,
+        "description": description or "",
+        "reviewers": [{"id": reviewer_id} for reviewer_id in reviewer_ids],
+    }
+    created = _azdo_request(pat, url, method="POST", body=body)
+    pr_id = created.get("pullRequestId")
+    if not pr_id:
+        raise RuntimeError(f"Resposta inesperada ao criar PR para {target_branch}: {json.dumps(created, ensure_ascii=False)}")
+    return {
+        "pull_request_id": pr_id,
+        "web_url": _azdo_pull_request_web_url(organization, project, repository, pr_id),
+        "target_branch": target_branch,
+        "reused_existing": False,
+    }
+
+
+def _coerce_pr_target_selected(form_data, key: str) -> bool:
+    raw = form_data.get(key)
+    if raw is None:
+        return False
+    if isinstance(raw, bool):
+        return raw
+    return str(raw).strip().lower() in {"1", "true", "sim", "on", "yes"}
 
 
 def _git_pat(config):
@@ -2723,6 +2891,133 @@ def push_branch_workspace():
     )
 
 
+def create_branch_pull_requests(form_data=None):
+    form_data = form_data or {}
+    state = load_branch_flow_state()
+    if not state.get("pushed_at"):
+        return CommandResult(False, "Push pendente", "Envie a branch ao Azure DevOps antes de abrir pull request.")
+    if not state.get("full_branch_name"):
+        return CommandResult(False, "Branch ausente", "O fluxo atual nao possui nome de branch de origem.")
+
+    title = (form_data.get("pr_title") or "").strip()
+    if not title:
+        return CommandResult(False, "Titulo obrigatorio", "Informe o titulo do pull request antes de criar.")
+
+    description = (form_data.get("pr_description") or "").strip()
+    target_main = _coerce_pr_target_selected(form_data, "pr_target_main")
+    target_dev = _coerce_pr_target_selected(form_data, "pr_target_dev")
+    target_branches = []
+    if target_main:
+        target_branches.append("main")
+    if target_dev:
+        target_branches.append("dev")
+    if not target_branches:
+        return CommandResult(
+            False,
+            "Destino nao selecionado",
+            "Marque pelo menos uma branch alvo: main, dev ou as duas.",
+        )
+
+    config = load_config()
+    repo_url = config.get("repo_url", "")
+    repo_parts = _parse_azdo_repo_components(repo_url)
+    if not repo_parts:
+        return CommandResult(
+            False,
+            "Repositorio invalido",
+            "A URL do repositorio no config.ini nao parece ser um repositorio Git do Azure DevOps.",
+        )
+
+    pat = _git_pat(config)
+    if not pat:
+        return CommandResult(
+            False,
+            "Credencial ausente",
+            "Cadastre o PAT do Azure DevOps na aba Configuracao antes de criar pull request.",
+        )
+
+    reviewer_ids = []
+    missing_reviewers = []
+    for email in DEFAULT_PR_REVIEWERS:
+        reviewer_id = _azdo_lookup_identity_id(repo_parts["organization"], email, pat)
+        if reviewer_id:
+            reviewer_ids.append(reviewer_id)
+        else:
+            missing_reviewers.append(email)
+    if missing_reviewers:
+        return CommandResult(
+            False,
+            "Revisor nao encontrado",
+            "Nao foi possivel resolver no Azure DevOps: " + ", ".join(missing_reviewers),
+        )
+
+    source_branch = state["full_branch_name"]
+    created_items = []
+    errors = []
+    existing_records = {
+        (item.get("target_branch") or "").lower(): item for item in (state.get("pull_requests") or [])
+    }
+
+    for target_branch in target_branches:
+        try:
+            result = _azdo_create_pull_request(
+                repo_parts["organization"],
+                repo_parts["project"],
+                repo_parts["repository"],
+                source_branch,
+                target_branch,
+                title,
+                description,
+                reviewer_ids,
+                pat,
+            )
+            record = {
+                "target_branch": target_branch,
+                "pull_request_id": result["pull_request_id"],
+                "web_url": result["web_url"],
+                "title": title,
+                "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "reused_existing": bool(result.get("reused_existing")),
+            }
+            created_items.append(record)
+            existing_records[target_branch.lower()] = record
+        except RuntimeError as exc:
+            errors.append(f"{target_branch}: {exc}")
+
+    state["pull_requests"] = list(existing_records.values())
+    save_branch_flow_state(state)
+
+    if not created_items and errors:
+        return CommandResult(
+            False,
+            "Falha ao criar pull request",
+            "Nenhum PR foi criado.",
+            "\n".join(errors),
+        )
+
+    summary_parts = []
+    for item in created_items:
+        label = "PR reutilizado" if item.get("reused_existing") else "PR criado"
+        summary_parts.append(f"{label} para {item['target_branch']}: {item['web_url']}")
+    summary = " ".join(summary_parts)
+    if errors:
+        summary = f"{summary} Alguns destinos falharam: {'; '.join(errors)}"
+
+    output_payload = {
+        "created": created_items,
+        "errors": errors,
+        "source_branch": source_branch,
+        "reviewers": list(DEFAULT_PR_REVIEWERS),
+    }
+    ok = bool(created_items) and not errors
+    return CommandResult(
+        ok or bool(created_items),
+        "Pull request registrado" if created_items else "Pull request incompleto",
+        summary,
+        json.dumps(output_payload, ensure_ascii=False, indent=2),
+    )
+
+
 def commit_branch_workspace(form_data=None):
     form_data = form_data or {}
     state = load_branch_flow_state()
@@ -2844,6 +3139,7 @@ def execute_named_action(action, form_data=None):
         "validar_branch_local": validate_branch_workspace,
         "criar_commit_branch_local": lambda: commit_branch_workspace(form_data),
         "fazer_push_branch_local": push_branch_workspace,
+        "criar_pull_request_branch_local": lambda: create_branch_pull_requests(form_data),
         "limpar_fluxo_branch": lambda: CommandResult(True, "Fluxo de branch limpo", "A central limpou o planejamento atual da branch.", json.dumps(clear_branch_flow_state(), ensure_ascii=False, indent=2)),
         "recriar_ambiente": lambda: run_bat(ROOT / "recriar_ambiente_nape_local.bat", cwd=ROOT),
         "iniciar_sistema": lambda: start_active_system(active_path),

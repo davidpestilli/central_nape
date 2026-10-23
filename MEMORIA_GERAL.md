@@ -203,11 +203,26 @@ O segredo do cliente RENAJUD deve ser referenciado por `kv:<nome>` e nunca grava
 - correcao: ao **Criar commit**, a central grava assunto `tipo: nome-curto` e corpo com o texto do motivo; o frontend reenvia o motivo atualizado do formulario nessa etapa
 - implementacao: `PAINEL_LOCAL/painel/services.py` (`_build_branch_commit_message`, `_sync_branch_reason_from_form`) e `PAINEL_LOCAL/frontend/src/App.tsx`
 
+## 2026-10-23 - pull request local na aba Branching (etapa 6)
+
+- problema: apos o push, era necessario abrir o Azure DevOps manualmente, criar o PR, preencher titulo e descricao e incluir revisores
+- decisao: manter o fluxo na aba **Branching** (sem nova aba na sidebar), como sexta etapa do stepper apos **Push**
+- comportamento:
+  - destino selecionavel: `main`, `dev` ou os dois no mesmo envio
+  - titulo e descricao informados na hora (campos vazios; redacao livre ou via agente conforme o trabalho)
+  - revisores fixos: `plucena@tjsp.jus.br`, `ksilva2@tjsp.jus.br`, `fesouza@tjsp.jus.br`
+  - se ja houver PR ativo mesma origem → destino, reutiliza o link
+  - estado persistido em `pull_requests` dentro de `ATIVOS/branch_flow_state.json`
+- implementacao:
+  - backend: `create_branch_pull_requests`, acao `criar_pull_request_branch_local`, REST Azure DevOps (Git Pull Requests + resolucao de identidade dos revisores)
+  - frontend: `BranchingTab.tsx` (formulario etapa 6), `branchingSteps.ts` (6 etapas), `App.tsx` (estado `prTitle`, `prDescription`, flags de destino)
+- pre-requisito: PAT com permissao de criar pull request; `repo_url` apontando para repositorio Git no Azure DevOps
+
 ## 2026-09-07 - central e fluxo de branch
 
 A central React executa inicio, parada, status e OTP sem abrir uma nova aba. Versoes incompletas nao aparecem como prontas para ativacao.
 
-O fluxo de branch passou a ser: planejar, comparar `base` e `ajustado`, selecionar arquivos funcionais, criar o workspace a partir da `base`, copiar os arquivos selecionados, subir, validar, criar commit seletivo e somente entao fazer push.
+O fluxo de branch passou a ser: planejar, comparar `base` e `ajustado`, selecionar arquivos funcionais, criar o workspace a partir da `base`, copiar os arquivos selecionados, subir, validar, criar commit seletivo, fazer push e, quando necessario, abrir pull request pela etapa 6 da central.
 
 A validacao captura um baseline fixo da versao ajustada de origem e compara aplicacao, worker e OTP. Ela nao depende mais de a versao ajustada estar ativa no momento da validacao.
 

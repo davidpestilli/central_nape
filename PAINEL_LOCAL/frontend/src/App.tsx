@@ -34,6 +34,10 @@ function App() {
   const [branchType, setBranchType] = useState("feature");
   const [branchShortName, setBranchShortName] = useState("");
   const [branchReason, setBranchReason] = useState("");
+  const [prTitle, setPrTitle] = useState("");
+  const [prDescription, setPrDescription] = useState("");
+  const [prTargetMain, setPrTargetMain] = useState(false);
+  const [prTargetDev, setPrTargetDev] = useState(true);
   const [selectedBranchFiles, setSelectedBranchFiles] = useState<Record<string, boolean>>({});
   const [gitPat, setGitPat] = useState("");
   const [azureTenantId, setAzureTenantId] = useState("");
@@ -315,6 +319,15 @@ function App() {
     await handleAction("fazer_push_branch_local");
   }
 
+  async function handleCreatePullRequest() {
+    await handleAction("criar_pull_request_branch_local", {
+      pr_title: prTitle,
+      pr_description: prDescription,
+      pr_target_main: prTargetMain ? "true" : "false",
+      pr_target_dev: prTargetDev ? "true" : "false",
+    });
+  }
+
   async function handleCommitBranch() {
     await handleAction("criar_commit_branch_local", {
       ...branchSelectionPayload(),
@@ -426,6 +439,15 @@ function App() {
               onPushBranch={() => void handlePushBranch()}
               onRefreshBranchDiff={() => void handleRefreshBranchDiff()}
               onSyncBranchWorkspace={() => void handleSyncBranchWorkspace()}
+              prTitle={prTitle}
+              onPrTitleChange={setPrTitle}
+              prDescription={prDescription}
+              onPrDescriptionChange={setPrDescription}
+              prTargetMain={prTargetMain}
+              onPrTargetMainChange={setPrTargetMain}
+              prTargetDev={prTargetDev}
+              onPrTargetDevChange={setPrTargetDev}
+              onCreatePullRequest={() => void handleCreatePullRequest()}
             />
           ) : null}
 
