@@ -27,14 +27,21 @@ O objetivo desta pasta e tornar repetivel o processo de:
 4. aplicar o modelo local
 5. preparar a `PAINEL_LOCAL`
 6. preparar o `avipe_painel` mais recente do repositorio GitHub configurado
-7. criar `.venv`
-8. instalar dependencias
-9. apontar a versao ativa
-10. deixar o ambiente pronto para uso
+7. criar ou reparar `.venv` Python 3.11 (inclusive quando copiada de outra maquina)
+8. instalar dependencias Python do `nape-api` e da `PAINEL_LOCAL`
+9. localizar ou instalar Node.js/npm e instalar dependencias do frontend React
+10. apontar a versao ativa
+11. deixar o ambiente pronto para uso
 
 ## Como usar
 
-Na raiz do `NAPE_LOCAL`, execute:
+Na raiz do repositorio (`central_nape` / `NAPE_LOCAL`), execute:
+
+```bat
+recriar_ambiente_nape_local.bat
+```
+
+Equivalente:
 
 ```bat
 RECRIACAO\recriar_ambiente_nape_local.bat
@@ -51,6 +58,25 @@ Esse fluxo usa:
 O `.env` nao e versionado, e o processo tambem carrega essas credenciais ao
 iniciar o NAPE posteriormente. Virtualenvs existentes sao verificadas e
 reparadas para usar Python 3.11.
+
+## Toolchain local (Python, Node e npm)
+
+A logica compartilhada fica em `FERRAMENTAS\lib_nape_local_toolchain.ps1` e e usada
+pela recriacao e pelo launcher da central React.
+
+- **Python 3.11:** virtualenvs em `.venv` sao validadas pelo executavel e pelo
+  `pyvenv.cfg`. Se o Python base apontar para outro usuario ou maquina, a venv e
+  recriada com `py -3.11`.
+- **Node.js / npm:** nao e obrigatorio instalar manualmente antes da recriacao. Se
+  `npm.cmd` nao for encontrado, o fluxo tenta:
+  1. `winget install OpenJS.NodeJS.LTS`
+  2. download do zip LTS oficial para `FERRAMENTAS\runtime\` (nao versionado)
+- **Frontend React:** apos resolver o npm, roda `npm ci` ou `npm install` em
+  `PAINEL_LOCAL\frontend` quando o Vite ainda nao estiver instalado.
+
+Para abrir a central sem passar pela recriacao, `abrir_central_nape_react.bat`
+tambem tenta instalar o Node/npm quando necessario, mas a virtualenv Python da
+central ainda precisa estar valida (use a recriacao se vier de outra maquina).
 
 Se `avipe_root_dir` apontar para o perfil de outro usuario do Windows, o
 recriador pula essa integracao e continua preparando o NAPE e a central. Ajuste

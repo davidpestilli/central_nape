@@ -8,7 +8,7 @@
 3. rodar:
 
 ```bat
-RECRIACAO\recriar_ambiente_nape_local.bat
+recriar_ambiente_nape_local.bat
 ```
 
 ## O que o script faz
@@ -21,7 +21,9 @@ RECRIACAO\recriar_ambiente_nape_local.bat
 - aplica o modelo local atual
 - cria a `.venv` do `nape-api`
 - instala `requirements.txt`
-- valida e prepara a `PAINEL_LOCAL`
+- valida e prepara a `PAINEL_LOCAL` (venv Python 3.11, migracoes Django)
+- localiza ou instala Node.js/npm (winget ou runtime portatil em `FERRAMENTAS\runtime`)
+- instala dependencias do frontend React (`PAINEL_LOCAL\frontend`) quando necessario
 - baixa ou atualiza o `avipe_painel` mais recente do repositorio GitHub configurado
 - valida e prepara o `avipe_painel`
 - atualiza `ATIVOS\VERSAO_ATIVA.txt`
@@ -31,8 +33,12 @@ variaveis permanentes do Windows. Para a credencial Git, aceita `NAPE_AZDO_PAT`
 ou o nome legado `azure_git_credential`. O arquivo `.env` e local e ignorado
 pelo Git.
 
-Virtualenvs existentes sao verificadas e reparadas para usar Python 3.11; a
-recriacao tambem aceita o caminho de Python instalado no usuario atual.
+Virtualenvs existentes sao verificadas e reparadas para usar Python 3.11, inclusive
+quando o `pyvenv.cfg` ainda aponta para o perfil de outro usuario do Windows.
+
+Node.js nao precisa estar preinstalado em `C:\Program Files\nodejs`: o recriador
+resolve npm no PATH, via winget ou via download portatil (detalhes em
+`README_RECRIACAO.md`).
 
 ## Caminho atual do AVIPE Painel
 

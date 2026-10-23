@@ -3,3 +3,4 @@
 !.env.example
 /VERSOES/*
 !/VERSOES/.gitkeep
+/FERRAMENTAS/runtime/

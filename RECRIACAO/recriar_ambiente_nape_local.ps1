@@ -19,6 +19,8 @@ $configLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_config.ps1"
 . $configLibPath
 $envLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_env.ps1"
 . $envLibPath
+$toolchainLibPath = Join-Path $root "FERRAMENTAS\lib_nape_local_toolchain.ps1"
+. $toolchainLibPath
 
 function Write-Step {
     param([string] $Message)
@@ -224,11 +226,7 @@ function Ensure-Python311Venv {
     )
 
     $pythonExe = Join-Path $VenvPath "Scripts\python.exe"
-    $venvIsReady = $false
-    if (Test-Path -LiteralPath $pythonExe) {
-        $versionOutput = & $pythonExe --version 2>&1
-        $venvIsReady = ($LASTEXITCODE -eq 0) -and ($versionOutput -match '^Python 3\.11\.')
-    }
+    $venvIsReady = Test-Python311VenvReady -VenvPath $VenvPath
 
     if (-not $venvIsReady) {
         $basePython = Resolve-Python311
@@ -270,6 +268,36 @@ function Ensure-VenvAndRequirements {
     if ($LASTEXITCODE -ne 0) {
         throw "Falha ao instalar as dependencias do nape-api."
     }
+}
+
+function Ensure-ReactFrontendReady {
+    param(
+        [string] $ProjectRoot
+    )
+
+    $frontendRoot = Join-Path $ProjectRoot "frontend"
+    $packageJson = Join-Path $frontendRoot "package.json"
+    Assert-Path -Path $packageJson -Label "package.json do frontend React"
+
+    $repoRoot = Split-Path -Parent $ProjectRoot
+    $npmCmd = Ensure-NpmCmd -RepoRoot $repoRoot -AllowInstall
+
+    $viteBin = Join-Path $frontendRoot "node_modules\.bin\vite.cmd"
+    if (Test-Path -LiteralPath $viteBin) {
+        Write-Step "Dependencias do frontend React ja estao instaladas."
+        return
+    }
+
+    Write-Step "Instalando dependencias do frontend React..."
+    $lockFile = Join-Path $frontendRoot "package-lock.json"
+    if (Test-Path -LiteralPath $lockFile) {
+        Invoke-NpmInDirectory -NpmCmd $npmCmd -WorkingDirectory $frontendRoot -Arguments @("ci")
+    }
+    else {
+        Invoke-NpmInDirectory -NpmCmd $npmCmd -WorkingDirectory $frontendRoot -Arguments @("install")
+    }
+
+    Assert-Path -Path $viteBin -Label "vite do frontend React"
 }
 
 function Ensure-DjangoProjectReady {
@@ -513,6 +541,7 @@ Write-Step "config.ini gerado em: $($configResult.TargetPath) (base: $(Split-Pat
 
 Ensure-VenvAndRequirements -AdjustedRepoPath $adjustedRoot
 Ensure-DjangoProjectReady -ProjectRoot $panelRoot -ProjectLabel "Central Operacional"
+Ensure-ReactFrontendReady -ProjectRoot $panelRoot
 $avipePanelPath = Ensure-AvipePanelLatest -Config $config
 Ensure-VersionFile -VersionPath $versionPath -VersionId $versionId -Commit $meta.Commit -Branch ([string] $config.branch) -Subject $meta.Subject
 Update-ActivePointers -VersionId $versionId -AdjustedPath $adjustedRoot -BasePath $baseRoot

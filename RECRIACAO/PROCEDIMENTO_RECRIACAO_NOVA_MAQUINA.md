@@ -10,6 +10,10 @@ atual.
 
 - Windows com Git e PowerShell.
 - Python 3.11 instalado e disponivel pelo launcher `py -3.11`.
+- Node.js LTS e opcional antes da recriacao: o script tenta instalar npm
+  automaticamente (winget ou pacote portatil em `FERRAMENTAS\runtime`).
+- Acesso a internet para baixar repositorios, dependencias Python/npm e, se
+  necessario, o runtime Node.
 - Acesso de rede ao Azure DevOps e ao repositorio configurado.
 - Um PAT do Azure DevOps com permissao para ler o repositorio `nape-api`.
 - Credenciais Azure validas para os recursos usados pelo NAPE e pelo Key Vault.
@@ -44,7 +48,7 @@ nas variaveis permanentes do Windows pelo procedimento.
 Abra PowerShell ou Prompt de Comando, va para a raiz do repositorio e rode:
 
 ```bat
-RECRIACAO\recriar_ambiente_nape_local.bat
+recriar_ambiente_nape_local.bat
 ```
 
 O script consulta a branch configurada em `nape_local.config.json`, baixa a
@@ -57,13 +61,15 @@ versao remota do `nape-api` e:
 4. cria ou repara a virtualenv com Python 3.11 e instala os requisitos;
 5. valida a Central Operacional, aplica suas migracoes e prepara seus
    requisitos;
-6. tenta preparar a integracao do AVIPE Painel, se o caminho estiver
+6. localiza ou instala Node.js/npm e instala as dependencias do frontend React
+   em `PAINEL_LOCAL\frontend` quando o Vite ainda nao estiver presente;
+7. tenta preparar a integracao do AVIPE Painel, se o caminho estiver
    configurado para esta maquina;
-7. atualiza `ATIVOS\VERSAO_ATIVA.txt` e `ATIVOS\CAMINHOS_UTEIS.md`.
+8. atualiza `ATIVOS\VERSAO_ATIVA.txt` e `ATIVOS\CAMINHOS_UTEIS.md`.
 
 Virtualenvs ja existentes sao testadas. Se o Python nelas estiver ausente,
-quebrado ou nao for Python 3.11, o recriador tenta repara-las usando o
-`py -3.11` disponivel na maquina.
+quebrado, nao for Python 3.11 ou o `pyvenv.cfg` apontar para outro usuario,
+o recriador tenta repara-las usando o `py -3.11` disponivel na maquina.
 
 O processo nao inicia automaticamente workers do NAPE. Depois de revisar a
 configuracao local, inicie-os pelo atalho descrito abaixo.
@@ -120,6 +126,15 @@ Valide a interface em `http://127.0.0.1:5173/` e a API Django em
 `http://127.0.0.1:8787/api/ping/`. A Central usa as credenciais do `.env` para
 seu proprio contexto Azure e para a credencial Git configurada.
 
+Se a abertura falhar:
+
+- `PAINEL_LOCAL\central_react_launcher.log` — resumo do launcher
+- `PAINEL_LOCAL\central_react_backend_runtime.log` — Django
+- `PAINEL_LOCAL\central_react_frontend_runtime.log` — Vite/npm
+
+Mensagem pedindo recriacao da virtualenv Python indica que `recriar_ambiente_nape_local.bat`
+precisa ser executado nesta maquina (venv copiada de outro ambiente).
+
 ## Integracao opcional com AVIPE Painel
 
 O AVIPE Painel tem instalacao, `config.ini`, conexoes e credenciais proprias;
@@ -141,6 +156,10 @@ recriador e valide `http://127.0.0.1:8000/health/`.
   o apontamento.
 - **Python ou virtualenv nao inicia:** confirme `py -3.11 --version` e rode o
   recriador novamente para reparar a virtualenv.
+- **npm.cmd nao encontrado / frontend nao sobe:** rode o recriador (instala Node
+  via winget ou `FERRAMENTAS\runtime`) ou instale manualmente o Node.js LTS.
+- **Erro de npm so em `C:\Program Files\nodejs`:** normal em instalacoes WinGet;
+  os scripts nao dependem mais desse caminho fixo.
 - **Falha ao acessar o Azure DevOps:** confirme conectividade, a branch e a
   URL em `nape_local.config.json`, e se o PAT no `.env` tem acesso de leitura.
 - **Credenciais Azure ausentes:** confira os nomes das variaveis no `.env`;

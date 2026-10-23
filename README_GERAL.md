@@ -113,6 +113,27 @@ Estrutura funcional atual:
 
 Contem o material necessario para reconstruir o ambiente em outra maquina ou remontar o ambiente atual.
 
+Documentacao principal:
+
+- `RECRIACAO\README_RECRIACAO.md`
+- `RECRIACAO\GUIA_RECRIACAO_RAPIDA.md`
+- `RECRIACAO\PROCEDIMENTO_RECRIACAO_NOVA_MAQUINA.md`
+- `RECRIACAO\CHECKLIST_RECRIACAO_NOVA_MAQUINA.md`
+
+### `FERRAMENTAS`
+
+Scripts compartilhados do ambiente local.
+
+Arquivos relevantes:
+
+- `lib_nape_local_config.ps1` — leitura de `nape_local.config.json`
+- `lib_nape_local_env.ps1` — credenciais do `.env` local
+- `lib_nape_local_toolchain.ps1` — resolucao/instalacao de npm e validacao de venv Python 3.11
+
+Runtime baixado automaticamente (ignorado pelo Git):
+
+- `FERRAMENTAS\runtime\` — Node.js LTS portatil quando winget/PATH nao resolvem
+
 ## Stack atual da central
 
 - frontend principal:
@@ -135,12 +156,17 @@ Contem o material necessario para reconstruir o ambiente em outra maquina ou rem
 
 ## Atalhos principais
 
-- central atual:
-  `C:\Users\dpestilli\projetos\NAPE_LOCAL\abrir_central_nape_react.bat`
+Na raiz do repositorio clonado (`central_nape`):
+
+- central React:
+  `abrir_central_nape_react.bat`
 - verificacao de versao:
-  `C:\Users\dpestilli\projetos\NAPE_LOCAL\verificar_atualizar_nape_local.bat`
-- recriacao de ambiente:
-  `C:\Users\dpestilli\projetos\NAPE_LOCAL\recriar_ambiente_nape_local.bat`
+  `verificar_atualizar_nape_local.bat`
+- recriacao de ambiente (nova maquina ou reparo de venv/npm):
+  `recriar_ambiente_nape_local.bat`
+
+Em maquinas ja documentadas no TJSP, a raiz costuma ser equivalente a
+`C:\Users\<usuario>\projetos\central_nape` ou `...\NAPE_LOCAL`.
 
 ## Fluxo recomendado no dia a dia
 

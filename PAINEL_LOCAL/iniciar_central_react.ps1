@@ -2,6 +2,14 @@ $ErrorActionPreference = "Stop"
 
 Add-Type -AssemblyName System.Windows.Forms
 
+$panelRootForLib = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repoRootForLib = Split-Path -Parent $panelRootForLib
+$toolchainLibPath = Join-Path $repoRootForLib "FERRAMENTAS\lib_nape_local_toolchain.ps1"
+if (-not (Test-Path -LiteralPath $toolchainLibPath)) {
+    throw "Biblioteca de toolchain nao encontrada em '$toolchainLibPath'."
+}
+. $toolchainLibPath
+
 function Stop-Listeners {
     param(
         [int[]] $Ports
@@ -44,7 +52,8 @@ try {
     $frontendRoot = Join-Path $panelRoot "frontend"
     $pythonExe = Join-Path $panelRoot ".venv\Scripts\python.exe"
     $managePy = Join-Path $panelRoot "manage.py"
-    $npmCmd = Join-Path $env:ProgramFiles "nodejs\npm.cmd"
+    $repoRoot = Split-Path -Parent $panelRoot
+    $npmCmd = Ensure-NpmCmd -RepoRoot $repoRoot -AllowInstall
     $backendUrl = "http://127.0.0.1:8787/api/ping/"
     $frontendUrl = "http://127.0.0.1:5173/"
     $frontendHealthUrl = "http://127.0.0.1:5173/@vite/client"
@@ -53,6 +62,11 @@ try {
     $launcherLog = Join-Path $panelRoot "central_react_launcher.log"
 
     "Inicio: $(Get-Date -Format s)" | Set-Content -LiteralPath $launcherLog -Encoding UTF8
+
+    $venvPath = Join-Path $panelRoot ".venv"
+    if (-not (Test-Python311VenvReady -VenvPath $venvPath)) {
+        throw "A virtualenv Python 3.11 da central nao esta pronta nesta maquina. Execute recriar_ambiente_nape_local.bat na raiz do projeto para reparar o ambiente local."
+    }
 
     if (-not (Test-Path -LiteralPath $pythonExe)) {
         throw "Python da central nao encontrado em '$pythonExe'."
@@ -64,10 +78,6 @@ try {
 
     if (-not (Test-Path -LiteralPath $frontendRoot)) {
         throw "Pasta do frontend React nao encontrada em '$frontendRoot'."
-    }
-
-    if (-not (Test-Path -LiteralPath $npmCmd)) {
-        throw "npm.cmd nao encontrado em '$npmCmd'."
     }
 
     Stop-Listeners -Ports @(5173, 5174, 5175, 5176, 5177, 5178, 5179, 5180, 8787)

@@ -1,7 +1,8 @@
 # Checklist de Recriacao em Nova Maquina
 
 - [ ] Criar ou copiar a pasta `NAPE_LOCAL`
-- [ ] Garantir Python 3.11
+- [ ] Garantir Python 3.11 (`py -3.11 --version`)
+- [ ] Node.js LTS e opcional antes da recriacao (o script instala npm se faltar)
 - [ ] Garantir acesso ao Azure DevOps
 - [ ] Garantir acesso ao banco local
 - [ ] Garantir acesso ao Azure Key Vault
@@ -11,13 +12,14 @@
 - [ ] Gerar a propria credencial Git no Azure DevOps
 - [ ] Salvar as credenciais no `.env` local da raiz (`NAPE_AZDO_PAT` ou `azure_git_credential` para Git)
 - [ ] Confirmar que `.env` nao esta versionado no Git
-- [ ] Rodar `RECRIACAO\recriar_ambiente_nape_local.bat`
+- [ ] Rodar `recriar_ambiente_nape_local.bat` na raiz do repositorio
 - [ ] Validar `ATIVOS\VERSAO_ATIVA.txt`
 - [ ] Abrir a central local e testar a credencial Git cadastrada
 - [ ] Rodar `iniciar_nape_local.bat` na versao ajustada
 - [ ] Validar `http://127.0.0.1:5000/health`
 - [ ] Validar painel e worker
-- [ ] Validar `http://127.0.0.1:8787/`
+- [ ] Validar `http://127.0.0.1:8787/api/ping/` e `http://127.0.0.1:5173/`
+- [ ] Se a central falhar, conferir logs em `PAINEL_LOCAL\central_react_*.log`
 - [ ] Validar `http://127.0.0.1:8000/health/`
 - [ ] Configurar `avipe_root_dir` para um caminho existente/adequado nesta maquina
 - [ ] Conferir se o `avipe_painel` e o `config.ini` proprio existem nesse caminho
