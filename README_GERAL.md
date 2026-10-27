@@ -246,7 +246,7 @@ A central em uso deve permanecer assim:
 
 Ao baixar uma nova versao, a rotina cria `base` e `ajustado`. A `base` e a referencia Git limpa. A `ajustado` e a copia operacional local.
 
-O `config.ini` da copia ajustada e derivado do `config.hml.ini` da propria versao. Assim sao preservados os parametros de telemetria e tratamento de erro parcial, alem das configuracoes de acesso ao HML. A rotina aplica depois as configuracoes locais e cria a virtualenv.
+O `config.ini` da copia ajustada parte do `config.ini.example` da versao; telemetria, worker e credenciais locais vêm de `nape_local.config.json` e do overlay. Desde **27/10/2026**, o multibase eProc (`[geral] bases*` e secoes `[base:*]`) e mesclado **somente** do `config.hml.ini` da mesma versao, com overrides de MySQL/Key Vault e login eProc nas bases extras — ver `MEMORIA_GERAL.md` (secao 2026-10-27). A rotina cria a virtualenv apos gerar o INI.
 
 Uma versao so deve ser ativada quando possuir `config.ini`, `.venv\Scripts\python.exe`, scripts de inicio/parada/status e `VERSAO.md`.
 
