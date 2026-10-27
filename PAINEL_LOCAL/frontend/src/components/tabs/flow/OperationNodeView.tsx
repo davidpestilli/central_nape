@@ -48,6 +48,13 @@ const EXTRA_HANDLES: Record<string, ExtraHandle[]> = {
   "petition-result": [{ id: "right-out", type: "source", position: Position.Right, style: { top: "72%" } }],
 };
 
+const CARD_SIDES = [
+  { position: Position.Top, side: "top" as const },
+  { position: Position.Right, side: "right" as const },
+  { position: Position.Bottom, side: "bottom" as const },
+  { position: Position.Left, side: "left" as const },
+];
+
 function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
   const nodeData = data as OperationData;
   const { editing, focusPhase, commitHistory } = useFlowEditor();
@@ -55,10 +62,13 @@ function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
   const extras = EXTRA_HANDLES[id] ?? [];
   const ghostPointerStart = useRef<{ x: number; y: number } | null>(null);
 
+  const extraSourceIds = new Set(extras.filter((item) => item.type === "source").map((item) => item.id));
+  const hideDefaultTarget = (side: "top" | "right" | "bottom" | "left") =>
+    extras.some((item) => item.type === "target" && item.hideDefault === side);
+
   if (isGhostKind(nodeData.kind)) {
     const isIncoming = nodeData.kind === "ghost-in";
     return (
-      // Sem a classe "nodrag": ela e o que impede o React Flow de iniciar o arraste.
       <div
         role="button"
         tabIndex={0}
@@ -68,7 +78,6 @@ function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
         onClick={(event) => {
           const start = ghostPointerStart.current;
           ghostPointerStart.current = null;
-          // Veio de um arraste, nao de um clique: nao navega para a outra fase.
           if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) {
             return;
           }
@@ -93,12 +102,6 @@ function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
             {nodeData.eyebrow}
           </span>
           <span className="block truncate text-[11px] font-semibold text-slate-600">{nodeData.title}</span>
-          {/*
-            A dica fica sempre no layout, apenas invisivel fora do modo edicao:
-            se ela aparecesse e sumisse, a altura do cartao mudaria entre os modos,
-            a alca (que fica a 50% da altura) andaria junto e a conexao alinhada
-            ganharia de volta o degrau que o encaixe acabou de tirar.
-          */}
           <span
             className={`mt-0.5 block text-[9px] font-medium normal-case text-slate-400 ${
               editing ? "" : "invisible"
@@ -107,11 +110,6 @@ function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
             arraste para mover
           </span>
         </span>
-        {/*
-          Sentinela tem conector nos QUATRO lados, no papel que lhe cabe: o
-          "VEM DE" emite a linha (source) e o "VAI PARA" recebe (target). Assim a
-          conexao pode ser encaixada no lado que fizer mais sentido.
-        */}
         <Handle type={isIncoming ? "source" : "target"} position={Position.Right} id="right" className={isIncoming ? sourceHandleClass : handleClass} />
         <Handle type={isIncoming ? "source" : "target"} position={Position.Left} id="left" className={isIncoming ? sourceHandleClass : handleClass} />
         <Handle type={isIncoming ? "source" : "target"} position={Position.Top} id="top" className={isIncoming ? sourceHandleClass : handleClass} />
@@ -140,9 +138,35 @@ function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
           handleClassName="!h-1.5 !w-1.5 !rounded-sm !border !border-white !bg-accent"
         />
       ) : null}
-      <Handle type="target" position={Position.Top} id="top" className={handleClass} hidden={extras.some((item) => item.hideDefault === "top")} />
-      <Handle type="target" position={Position.Left} id="left" className={handleClass} />
-      <Handle type="target" position={Position.Right} id="right" className={handleClass} />
+      {CARD_SIDES.map(({ position, side }) => {
+        if (!hideDefaultTarget(side)) {
+          return (
+            <Handle
+              key={`${side}-in`}
+              type="target"
+              position={position}
+              id={`${side}-in`}
+              className={handleClass}
+            />
+          );
+        }
+        return null;
+      })}
+      {CARD_SIDES.map(({ position, side }) => {
+        const defaultOutId = `${side}-out`;
+        if (extraSourceIds.has(defaultOutId)) {
+          return null;
+        }
+        return (
+          <Handle
+            key={defaultOutId}
+            type="source"
+            position={position}
+            id={defaultOutId}
+            className={sourceHandleClass}
+          />
+        );
+      })}
       {extras.map((item) => (
         <Handle
           key={item.id}
@@ -162,9 +186,6 @@ function OperationNodeViewComponent({ id, data, selected }: NodeProps) {
       </div>
       <h3 className="mt-2 text-sm font-semibold leading-snug text-slate-900">{nodeData.title}</h3>
       <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-slate-500">{nodeData.summary}</p>
-      <Handle type="source" position={Position.Bottom} id="bottom" className={sourceHandleClass} />
-      <Handle type="source" position={Position.Left} id="left" className={sourceHandleClass} />
-      <Handle type="source" position={Position.Right} id="right" className={sourceHandleClass} />
     </div>
   );
 }

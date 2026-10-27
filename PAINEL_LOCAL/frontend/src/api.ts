@@ -156,14 +156,26 @@ export async function fetchFlowDocument(versionId: string, flowKey: string): Pro
   return parseJson<FlowDocumentDetailResponse>(response);
 }
 
-export async function createFlowDocumentDraft(versionId: string, flowKey: string): Promise<{ ok: boolean; document: FlowDocumentRecord; erro?: string }> {
+export async function createFlowDocumentDraft(
+  versionId: string,
+  flowKey: string,
+): Promise<{ ok: boolean; document?: FlowDocumentRecord; erro?: string; reused?: boolean }> {
   const response = await fetch("/api/fluxo/documentos/criar/", {
     method: "POST",
     credentials: "same-origin",
     headers: buildPostHeaders(),
     body: JSON.stringify({ version_id: versionId, flow_key: flowKey }),
   });
-  return parseJson(response);
+  const body = (await response.json()) as {
+    ok?: boolean;
+    document?: FlowDocumentRecord;
+    erro?: string;
+    reused?: boolean;
+  };
+  if (!response.ok) {
+    return { ok: false, erro: body.erro ?? `Falha HTTP ${response.status}` };
+  }
+  return { ok: body.ok !== false, document: body.document, reused: body.reused, erro: body.erro };
 }
 
 export async function importFlowDefinition(

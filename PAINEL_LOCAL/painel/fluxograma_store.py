@@ -188,11 +188,13 @@ def create_draft(version_id: str, flow_key: str, *, schema_version: int = 1) -> 
         raise ValueError("flow_key invalido.")
 
     try:
-        get_fluxograma(version_id, flow_key)
+        existing = get_fluxograma(version_id, flow_key)
     except FluxogramaNotFoundError:
-        pass
-    else:
-        raise ValueError("Ja existe fluxograma para esta versao e fluxo.")
+        existing = None
+    if existing is not None:
+        if existing.get("status") == "rascunho":
+            return _normalize_row(existing)
+        raise ValueError("Ja existe fluxograma publicado para esta versao e fluxo.")
 
     row = {
         "id": str(uuid.uuid4()),

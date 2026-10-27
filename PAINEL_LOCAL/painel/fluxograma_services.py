@@ -163,8 +163,14 @@ def get_flow_document(version_id: str, flow_key: str) -> dict[str, Any]:
 def register_draft(version_id: str, flow_key: str) -> dict[str, Any]:
     if version_id not in _local_version_ids():
         raise ValueError("A versao informada nao existe nesta maquina.")
+    try:
+        existing = get_fluxograma(version_id, flow_key)
+    except FluxogramaNotFoundError:
+        existing = None
+    if existing is not None and existing.get("status") == "rascunho":
+        return {"document": existing, "reused": True}
     row = create_draft(version_id, flow_key)
-    return {"document": row}
+    return {"document": row, "reused": False}
 
 
 def import_definition(version_id: str, flow_key: str, payload: dict[str, Any]) -> dict[str, Any]:

@@ -1,0 +1,1671 @@
+{
+  "label": "Enderecos",
+  "title": "Fluxo continuo - enderecos (2026-10-27_0bc94d9)",
+  "subtitle": "Loop do worker em rodizio multi-base e API; pausa automatica e consulta unica na pausa operacional.",
+  "phases": [
+    {
+      "id": "f1",
+      "title": "Inicializacao",
+      "eyebrow": "FASE 1",
+      "summary": "Arranque do worker, migracao da fila multi-base, pre-login RENAJUD e abertura do ciclo em rodizio.",
+      "band": "border-blue-200 bg-blue-50/40",
+      "dot": "bg-blue-500"
+    },
+    {
+      "id": "f2",
+      "title": "Leitura e documentos",
+      "eyebrow": "FASE 2",
+      "summary": "Le os processos do localizador e resolve quais documentos entram na consulta.",
+      "band": "border-cyan-200 bg-cyan-50/40",
+      "dot": "bg-cyan-600"
+    },
+    {
+      "id": "f3",
+      "title": "Fila e protecoes",
+      "eyebrow": "FASE 3",
+      "summary": "Deduplica, limita e monta a lista de bases habilitadas.",
+      "band": "border-teal-200 bg-teal-50/40",
+      "dot": "bg-teal-600"
+    },
+    {
+      "id": "f4",
+      "title": "Pesquisa e erros",
+      "eyebrow": "FASE 4",
+      "summary": "Consulta cada parte nas bases e classifica os erros por processo.",
+      "band": "border-rose-200 bg-rose-50/40",
+      "dot": "bg-rose-500"
+    },
+    {
+      "id": "f5",
+      "title": "Disjuntor e unificacao",
+      "eyebrow": "FASE 5",
+      "summary": "Decide se a rodada pode ser unificada ou se deve ser desfeita.",
+      "band": "border-amber-200 bg-amber-50/40",
+      "dot": "bg-amber-500"
+    },
+    {
+      "id": "f6",
+      "title": "Juntada no eProc",
+      "eyebrow": "FASE 6",
+      "summary": "Peticiona o PDF unificado e trata a pendencia de nova tentativa.",
+      "band": "border-indigo-200 bg-indigo-50/40",
+      "dot": "bg-indigo-500"
+    },
+    {
+      "id": "f7",
+      "title": "Fechamento e ciclo",
+      "eyebrow": "FASE 7",
+      "summary": "Consolida metricas, fecha auditoria da base, telemetria e reinicia o loop.",
+      "band": "border-emerald-200 bg-emerald-50/40",
+      "dot": "bg-emerald-600"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "start",
+        "phaseId": "f1",
+        "eyebrow": "INICIALIZACAO",
+        "title": "Worker de enderecos",
+        "summary": "python main.py --modo enderecos",
+        "details": [
+          "Carrega config.ini (segredos kv: via Key Vault), instancia um Controller por base eProc (listar_bases).",
+          "executar_enderecos delega ao primeiro Controller o laco continuo em rodizio sequencial entre bases."
+        ],
+        "source": "main.py · main() (linha 4952) · executar_enderecos() (linha 3991)"
+      }
+    },
+    {
+      "id": "multibase-setup",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f1",
+        "eyebrow": "MULTI-BASE",
+        "title": "Instanciar controllers por base",
+        "summary": "Um Controller por entrada de listar_bases(config)",
+        "details": [
+          "config_da_base valida seccoes [base_*] antes do arranque.",
+          "Auditoria e metricas compartilhadas ficam no primeiro controller (worker)."
+        ],
+        "source": "main.py · executar_enderecos() (linha 3991) · listar_bases()"
+      }
+    },
+    {
+      "id": "migrate-fila",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "warning",
+        "phaseId": "f1",
+        "eyebrow": "MIGRACAO",
+        "title": "Garantir coluna base na fila",
+        "summary": "Retenta ate migracao_multibase aplicar DDL",
+        "details": [
+          "Aguarda coluna base em avipe_pesquisa_endereco antes do primeiro ciclo.",
+          "Migra pastas legadas de unificados/pendentes para layout por base."
+        ],
+        "source": "main.py · _aguardar_coluna_base() (linha 3704) · _migrar_pastas_legadas() (linha 3722)"
+      }
+    },
+    {
+      "id": "renajud",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f1",
+        "eyebrow": "PRE-LOGIN",
+        "title": "Autenticar no RENAJUD",
+        "summary": "So quando RENAJUD esta ativo",
+        "details": [
+          "Pre-login RENAJUD antes do primeiro ciclo; token compartilhado entre controllers no multi-base.",
+          "OTP pode vir de --otp ou do painel; falhas de rede/credencial nao sao mascaradas como falta de OTP."
+        ],
+        "source": "main.py · _aguardar_pre_login_renajud() (linha 2141)"
+      }
+    },
+    {
+      "id": "pause",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "data",
+        "phaseId": "f1",
+        "eyebrow": "INICIO DO CICLO",
+        "title": "Aguardar worker liberado",
+        "summary": "Retoma o ciclo quando a pausa e liberada",
+        "details": [
+          "Enquanto pausado: consulta unica de diagnostico (_processar_fila_consulta_unica) e sondagem de retomada na pausa automatica.",
+          "Pausa manual no arranque usa _aguardar_controle_pausa_inicial com retentativa se o MySQL estiver indisponivel."
+        ],
+        "source": "main.py · _aguardar_controle_pausa() (linha 3437) · _sondar_e_retomar() (linha 3594)"
+      }
+    },
+    {
+      "id": "cycle",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "start",
+        "phaseId": "f1",
+        "eyebrow": "ABERTURA DO CICLO",
+        "title": "Rodizio: ciclo por base eProc",
+        "summary": "Uma execucao de auditoria por base a cada volta",
+        "details": [
+          "Incrementa ciclo global, percorre controllers em sequencia (nunca em paralelo).",
+          "Pula bases suspensas; interrompe rodizio se pausa logica ou pausa automatica disparada na base corrente.",
+          "Cada base roda _executar_ciclo_base: conectar, pesquisar, tratar erros, disjuntor, unificar e juntar."
+        ],
+        "source": "main.py · Controller.executar() (linha 3878) · _executar_ciclo_base() (linha 3770)"
+      }
+    },
+    {
+      "id": "read",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f2",
+        "eyebrow": "ENTRADA",
+        "title": "Ler processos do localizador",
+        "summary": "eProc + metadados da inclusao",
+        "details": [
+          "Conecta aos bancos da base e le processos no localizador configurado.",
+          "Lembrete nape_pe valido escolhe documentos; sem lembrete, padrao polo passivo (R).",
+          "Inclusao ja resolvida na mesma data_loc nao e pesquisada de novo."
+        ],
+        "source": "main.py · _ler_partes_eproc() (linha 1375)"
+      }
+    },
+    {
+      "id": "has-processes",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f2",
+        "eyebrow": "DECISAO",
+        "title": "Ha partes para processar?",
+        "summary": "Se nao, ainda verifica juntadas pendentes",
+        "details": [
+          "Com partes apos fila, segue lembrete/polo passivo e montagem de sites.",
+          "Sem partes, _pesquisar_sites retorna cedo; o ciclo ainda tenta unificar e peticionar PDFs de ciclos anteriores."
+        ],
+        "source": "main.py · _pesquisar_sites() · _executar_ciclo_base() ramo not _partes_pf"
+      }
+    },
+    {
+      "id": "pending-check",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f7",
+        "eyebrow": "CICLO SEM PARTES NOVAS",
+        "title": "Ha PDFs pendentes?",
+        "summary": "Verifica arquivos de ciclos anteriores",
+        "details": [
+          "Com PDFs pendentes, segue para unificacao e tentativa de juntada.",
+          "Sem PDFs pendentes, fecha o ciclo normalmente e aguarda o proximo."
+        ],
+        "source": "main.py · _executar_ciclo_base() · _unificar_certificados() · _peticionar_pendentes() (linha 3170)"
+      }
+    },
+    {
+      "id": "reminder",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f2",
+        "eyebrow": "SELECAO DE DOCUMENTOS",
+        "title": "Lembrete nape_pe aplicavel?",
+        "summary": "O lembrete substitui a selecao padrao",
+        "details": [
+          "Documentos do lembrete sao conferidos contra as partes cadastradas no eProc.",
+          "Sem lembrete valido, a consulta padrao segue somente com o polo passivo.",
+          "Documento sem correspondencia pode levar o processo ao tratamento de erro."
+        ],
+        "source": "main.py · _ler_partes_eproc() · _partes_do_lembrete()"
+      }
+    },
+    {
+      "id": "reminder-parts",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "data",
+        "phaseId": "f2",
+        "eyebrow": "LEMBRETE",
+        "title": "Validar partes indicadas",
+        "summary": "Partes validas seguem para consulta; inconsistencias vao para erro",
+        "details": [
+          "Documentos informados sao associados as partes do processo.",
+          "Itens sem correspondencia seguem para classificacao de erro; nao viram consultas comuns."
+        ],
+        "source": "main.py · _partes_do_lembrete() · _ler_partes_eproc()"
+      }
+    },
+    {
+      "id": "passive-parts",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "data",
+        "phaseId": "f2",
+        "eyebrow": "PADRAO",
+        "title": "Selecionar polo passivo",
+        "summary": "Deduplica documentos validos do polo R",
+        "details": [
+          "Partes ativas e interessadas ficam de fora no fluxo padrao.",
+          "Processo sem parte passiva elegivel e classificado como erro, sem chamar as bases."
+        ],
+        "source": "main.py · _ler_partes_eproc() (linha 1222)"
+      }
+    },
+    {
+      "id": "queue",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f3",
+        "eyebrow": "FILA E PROTECOES",
+        "title": "Validar, deduplicar e limitar",
+        "summary": "Combina pendencias e novas partes",
+        "details": [
+          "Normaliza CPF/CNPJ, deduplica, retoma pendencias da maquina e consulta cache avipe_pesquisa_endereco.",
+          "Respeita limite de partes; orgaos especiais tem cota separada.",
+          "--reprocessar e --ignorar-cache contornam portoes de cache e PDF unificado."
+        ],
+        "source": "main.py · _filtrar_partes_em_processamento() (linha 1781)"
+      }
+    },
+    {
+      "id": "sites",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "data",
+        "phaseId": "f3",
+        "eyebrow": "FONTES",
+        "title": "Montar bases habilitadas",
+        "summary": "config.ini seleciona sites e conexoes",
+        "details": [
+          "Sites ativos usam API ou banco; legado Selenium desativado no Web App Linux.",
+          "RENAJUD compartilhado entre bases via _religar_sites apos _entrar_na_base."
+        ],
+        "source": "main.py · _construir_sites() (linha 2168)"
+      }
+    },
+    {
+      "id": "search",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f4",
+        "eyebrow": "PESQUISA",
+        "title": "Consultar cada parte nas bases",
+        "summary": "Registra resultados, ausencias e falhas",
+        "details": [
+          "Consulta sequencial por parte; registra sucesso, ausencia ou erro por fonte.",
+          "Falhas consecutivas por base podem disparar pausa automatica do worker (_registrar_resultado_base).",
+          "PDF unificado existente bloqueia nova pesquisa salvo reprocessar/ignorar-cache."
+        ],
+        "source": "main.py · _pesquisar_sites() (linha 2334) · _tentar_pesquisar_com_retry() (linha 2231)"
+      }
+    },
+    {
+      "id": "errors",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "warning",
+        "phaseId": "f4",
+        "eyebrow": "TRATAMENTO DE ERROS",
+        "title": "Classificar erros por processo",
+        "summary": "Erros totais e parciais tem tratamento proprio",
+        "details": [
+          "Classifica erro total/parcial; certidao de erro parcial ou movimentacao para localizador de erro.",
+          "Roda apos pesquisa e antes do disjuntor, salvo quando pausa automatica ja interrompeu o ciclo."
+        ],
+        "source": "main.py · _tratar_processos_com_erro() (linha 2944)"
+      }
+    },
+    {
+      "id": "breaker",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f5",
+        "eyebrow": "DECISAO PRINCIPAL",
+        "title": "A rodada pode ser unificada?",
+        "summary": "Fonte com erro < 50% ou nenhuma pesquisa aplicavel",
+        "details": [
+          "Sim: alguma fonte consultada ficou abaixo de 50% de erro, ou todas as partes dispensaram consulta externa.",
+          "Ciclo sem partes selecionadas NAO usa o disjuntor (evita ler contadores do ciclo anterior); ainda unifica/junta pendentes.",
+          "Nao: descarta pesquisa da rodada e devolve partes para nova tentativa."
+        ],
+        "source": "main.py · _deve_unificar() (linha 3419) · _executar_ciclo_base() (linha 3829)"
+      }
+    },
+    {
+      "id": "discard",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "warning",
+        "phaseId": "f5",
+        "eyebrow": "NAO",
+        "title": "Desfazer rodada e reprocessar",
+        "summary": "Descarta rodada quando disjuntor abre",
+        "details": [
+          "Marca partes como nao processadas exceto processos ja tratados em _tratar_processos_com_erro ou falha de PDF.",
+          "Fecha execucao como CONCLUIDA_COM_DESCARTE."
+        ],
+        "source": "main.py · _executar_ciclo_base() · _update_partes_para_nao_processado() (linha 2102)"
+      }
+    },
+    {
+      "id": "unify",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f5",
+        "eyebrow": "RESULTADOS",
+        "title": "Unificar certificados por processo",
+        "summary": "Agrupa PDFs das fontes consultadas",
+        "details": [
+          "Gera um PDF pesquisado por processo a partir das certidoes individuais.",
+          "Unificados de processos com erro pendente ficam retidos para evitar que entrem no protocolo normal."
+        ],
+        "source": "main.py · _unificar_certificados() (linha 3046) · util/certidao_pdf.py"
+      }
+    },
+    {
+      "id": "already-attached",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f6",
+        "eyebrow": "IDEMPOTENCIA",
+        "title": "Este mesmo PDF ja foi juntado?",
+        "summary": "Confere o conteudo antes de peticionar de novo",
+        "details": [
+          "Compara o hash do documento no eProc para recuperar uma juntada anterior que ficou sem confirmacao local.",
+          "Se ja existe, nao repete o evento; se nao, peticiona o arquivo pendente."
+        ],
+        "source": "main.py · _peticionar_pendentes() (linha 2863)"
+      }
+    },
+    {
+      "id": "petition",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "process",
+        "phaseId": "f6",
+        "eyebrow": "ePROC",
+        "title": "Peticionar documento",
+        "summary": "Login e juntada via servico do eProc",
+        "details": [
+          "Envia o PDF unificado com evento, tipo de documento e comentario da configuracao.",
+          "A inclusao no localizador de destino e opcional; o fluxo atual preserva o localizador de origem.",
+          "Falha de peticionamento mantem o arquivo pendente para nova tentativa."
+        ],
+        "source": "main.py · _peticionar_pendentes() · eproc/peticionamento.py"
+      }
+    },
+    {
+      "id": "petition-result",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f6",
+        "eyebrow": "RESULTADO DA JUNTADA",
+        "title": "Peticionamento concluido?",
+        "summary": "Falhas mantem o PDF pendente",
+        "details": [
+          "Sucesso: confirma a juntada e segue para o fechamento do ciclo.",
+          "Falha: preserva o arquivo para nova tentativa sem interromper o worker."
+        ],
+        "source": "main.py · _peticionar_pendentes() · eproc/peticionamento.py"
+      }
+    },
+    {
+      "id": "petition-pending",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "warning",
+        "phaseId": "f6",
+        "eyebrow": "PENDENCIA CONTROLADA",
+        "title": "Manter PDF para nova tentativa",
+        "summary": "A falha nao interrompe o worker",
+        "details": [
+          "O arquivo continua pendente para ser tentado em um proximo ciclo.",
+          "O ciclo atual segue para fechamento e espera normalmente."
+        ],
+        "source": "main.py · _peticionar_pendentes()"
+      }
+    },
+    {
+      "id": "finish",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "success",
+        "phaseId": "f7",
+        "eyebrow": "FECHAMENTO",
+        "title": "Confirmar estado e fechar ciclo",
+        "summary": "Atualiza fila, telemetria e auditoria",
+        "details": [
+          "Fecha execucao da base (CONCLUIDA, VAZIO, CONCLUIDA_COM_DESCARTE ou INTERROMPIDA).",
+          "Apos todas as bases, MetricasRepository.consolidar() agrega orgaos vistos no ciclo."
+        ],
+        "source": "main.py · _executar_ciclo_base() · Controller.executar() · _metricas.consolidar()"
+      }
+    },
+    {
+      "id": "wait",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "data",
+        "phaseId": "f7",
+        "eyebrow": "PROXIMO CICLO",
+        "title": "Aguardar intervalo configurado",
+        "summary": "Retoma a verificacao do localizador",
+        "details": [
+          "sleep_cheio_segundos se alguma base encheu o limite de partes; senao sleep_normal_segundos.",
+          "Durante a espera verifica pausa logica e retorna ao inicio do while True em executar()."
+        ],
+        "source": "main.py · _aguardar_entre_ciclos() (linha 3660)"
+      }
+    },
+    {
+      "id": "auto-pause",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "decision",
+        "phaseId": "f4",
+        "eyebrow": "PROTECAO",
+        "title": "Pausa automatica disparada?",
+        "summary": "Fonte externa indisponivel ou falhas seguidas",
+        "details": [
+          "Durante _pesquisar_sites, _registrar_resultado_base pode pausar o worker inteiro.",
+          "Nenhum processo vai para localizador de erro nem juntada neste ciclo."
+        ],
+        "source": "main.py · _registrar_resultado_base() (linha 3546)"
+      }
+    },
+    {
+      "id": "auto-pause-discard",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "warning",
+        "phaseId": "f4",
+        "eyebrow": "SIM",
+        "title": "Descartar ciclo da pausa automatica",
+        "summary": "Devolve processos a fila e apaga certidoes do ciclo",
+        "details": [
+          "Partes voltam para nao processadas; certidoes geradas no ciclo sao removidas.",
+          "Worker segue rodizio; retomada apos sondagem periodica (_sondar_e_retomar)."
+        ],
+        "source": "main.py · _descartar_ciclo_pausa_automatica() (linha 3578)"
+      }
+    },
+    {
+      "id": "metrics-consolidate",
+      "type": "operation",
+      "width": 248,
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "kind": "data",
+        "phaseId": "f7",
+        "eyebrow": "PAINEL",
+        "title": "Consolidar metricas do ciclo",
+        "summary": "Um consolidador por volta do laco global",
+        "details": [
+          "Registra orgaos vistos em cada base e chama MetricasRepository.consolidar().",
+          "Recupera pendencias de execucoes fechadas por excecao em ciclos anteriores."
+        ],
+        "source": "main.py · Controller.executar() · _metricas.consolidar()"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "a2",
+      "source": "renajud",
+      "target": "pause",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a3",
+      "source": "pause",
+      "target": "cycle",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a4",
+      "source": "cycle",
+      "target": "read",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a5",
+      "source": "read",
+      "target": "has-processes",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a6",
+      "source": "has-processes",
+      "target": "reminder",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "label": "Sim",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a7",
+      "source": "has-processes",
+      "target": "pending-check",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "label": "Nao",
+      "type": "smoothstep",
+      "data": {
+        "waypoints": [
+          {
+            "x": 596,
+            "y": 20
+          },
+          {
+            "x": 920,
+            "y": 20
+          },
+          {
+            "x": 920,
+            "y": 119
+          }
+        ]
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a8",
+      "source": "reminder",
+      "target": "reminder-parts",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "label": "Sim",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a9",
+      "source": "reminder",
+      "target": "passive-parts",
+      "sourceHandle": "left",
+      "targetHandle": "left",
+      "label": "Nao",
+      "type": "smoothstep",
+      "data": {
+        "offset": 14
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a10",
+      "source": "reminder-parts",
+      "target": "queue",
+      "sourceHandle": "bottom",
+      "targetHandle": "merge-left",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a11",
+      "source": "passive-parts",
+      "target": "queue",
+      "sourceHandle": "right",
+      "targetHandle": "merge-right",
+      "type": "smoothstep",
+      "data": {
+        "offset": 45
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a12",
+      "source": "queue",
+      "target": "sites",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a13",
+      "source": "sites",
+      "target": "search",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a14",
+      "source": "search",
+      "target": "auto-pause",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a15",
+      "source": "errors",
+      "target": "breaker",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a16",
+      "source": "breaker",
+      "target": "discard",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "label": "Nao",
+      "type": "smoothstep",
+      "className": "exception-flow",
+      "style": {
+        "stroke": "#be7b62",
+        "strokeWidth": 1.4,
+        "strokeDasharray": "5 4"
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#be7b62"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a17",
+      "source": "breaker",
+      "target": "unify",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "label": "Sim",
+      "type": "smoothstep",
+      "data": {
+        "offset": 22
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a18",
+      "source": "discard",
+      "target": "wait",
+      "sourceHandle": "bottom",
+      "targetHandle": "left",
+      "label": "Reprocessar no proximo ciclo",
+      "type": "smoothstep",
+      "className": "exception-flow",
+      "data": {
+        "offset": 34
+      },
+      "style": {
+        "stroke": "#be7b62",
+        "strokeWidth": 1.4,
+        "strokeDasharray": "5 4"
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#be7b62"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a19",
+      "source": "unify",
+      "target": "already-attached",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a20",
+      "source": "already-attached",
+      "target": "finish",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "label": "Sim",
+      "type": "smoothstep",
+      "data": {
+        "offset": 20
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a21",
+      "source": "already-attached",
+      "target": "petition",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "label": "Nao",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a22",
+      "source": "petition",
+      "target": "petition-result",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a23",
+      "source": "finish",
+      "target": "metrics-consolidate",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a24",
+      "source": "wait",
+      "target": "pause",
+      "sourceHandle": "bottom",
+      "targetHandle": "left",
+      "label": "Novo ciclo",
+      "type": "smoothstep",
+      "className": "cycle-return",
+      "data": {
+        "offset": 52
+      },
+      "style": {
+        "stroke": "#0d9488",
+        "strokeWidth": 2.4
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#0d9488"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a25",
+      "source": "reminder-parts",
+      "target": "errors",
+      "sourceHandle": "bottom-out",
+      "targetHandle": "left",
+      "label": "Inconsistente",
+      "type": "smoothstep",
+      "className": "exception-flow",
+      "data": {
+        "waypoints": [
+          {
+            "x": 527,
+            "y": 555
+          },
+          {
+            "x": 636,
+            "y": 555
+          }
+        ]
+      },
+      "style": {
+        "stroke": "#be7b62",
+        "strokeWidth": 1.4,
+        "strokeDasharray": "5 4"
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#be7b62"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a26",
+      "source": "pending-check",
+      "target": "unify",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "label": "Sim · unificar PDFs",
+      "type": "smoothstep",
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a27",
+      "source": "pending-check",
+      "target": "finish",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "label": "Nao",
+      "type": "smoothstep",
+      "data": {
+        "offset": 44
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a28",
+      "source": "petition-result",
+      "target": "finish",
+      "sourceHandle": "right",
+      "targetHandle": "left",
+      "label": "Sim",
+      "type": "smoothstep",
+      "data": {
+        "offset": 72
+      },
+      "style": {
+        "stroke": "#52727b",
+        "strokeWidth": 1.9
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#52727b"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a29",
+      "source": "petition-result",
+      "target": "petition-pending",
+      "sourceHandle": "right-out",
+      "targetHandle": "left",
+      "label": "Nao",
+      "type": "smoothstep",
+      "className": "exception-flow",
+      "data": {
+        "offset": 96
+      },
+      "style": {
+        "stroke": "#be7b62",
+        "strokeWidth": 1.4,
+        "strokeDasharray": "5 4"
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#be7b62"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "a30",
+      "source": "petition-pending",
+      "target": "finish",
+      "sourceHandle": "bottom",
+      "targetHandle": "top",
+      "type": "smoothstep",
+      "className": "exception-flow",
+      "style": {
+        "stroke": "#be7b62",
+        "strokeWidth": 1.4,
+        "strokeDasharray": "5 4"
+      },
+      "markerEnd": {
+        "type": "arrowclosed",
+        "width": 18,
+        "height": 18,
+        "color": "#be7b62"
+      },
+      "labelStyle": {
+        "fill": "#475569",
+        "fontSize": 11,
+        "fontWeight": 600
+      },
+      "labelBgStyle": {
+        "fill": "#ffffff",
+        "fillOpacity": 1
+      },
+      "labelBgPadding": [
+        7,
+        4
+      ]
+    },
+    {
+      "id": "m1",
+      "source": "start",
+      "target": "multibase-setup"
+    },
+    {
+      "id": "m2",
+      "source": "multibase-setup",
+      "target": "migrate-fila"
+    },
+    {
+      "id": "m3",
+      "source": "migrate-fila",
+      "target": "renajud"
+    },
+    {
+      "id": "ap2",
+      "source": "auto-pause",
+      "target": "auto-pause-discard",
+      "label": "Sim"
+    },
+    {
+      "id": "ap3",
+      "source": "auto-pause",
+      "target": "errors",
+      "label": "Nao"
+    },
+    {
+      "id": "ap4",
+      "source": "auto-pause-discard",
+      "target": "finish"
+    },
+    {
+      "id": "mc1",
+      "source": "metrics-consolidate",
+      "target": "wait"
+    }
+  ],
+  "schema_version": 1
+}

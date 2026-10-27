@@ -7,6 +7,9 @@ import type {
   OperationNode,
   Waypoint,
 } from "./flowTypes";
+import { applyDefaultEdgeVisuals } from "./flowEdgeStyle";
+import { toSourceHandleId, toTargetHandleId } from "./flowHandles";
+import { isGhostId } from "./flowTypes";
 
 const EPSILON = 0.5;
 
@@ -24,12 +27,35 @@ function round(value: number): number {
  * Combina as posicoes/tracados padrao (versionados no codigo) com os ajustes
  * feitos pelo usuario no modo edicao.
  */
+function renderSourceHandle(
+  edge: OperationEdge,
+  handle: string | null | undefined,
+  ghostNodeIds: Set<string>,
+): string | undefined {
+  if (ghostNodeIds.has(edge.source)) {
+    return handle ?? undefined;
+  }
+  return toSourceHandleId(handle ?? undefined);
+}
+
+function renderTargetHandle(
+  edge: OperationEdge,
+  handle: string | null | undefined,
+  ghostNodeIds: Set<string>,
+): string | undefined {
+  if (ghostNodeIds.has(edge.target)) {
+    return handle ?? undefined;
+  }
+  return toTargetHandleId(handle ?? undefined);
+}
+
 export function mergeFlow(
   definition: FlowDefinition,
   overlay: FlowOverlay | undefined,
 ): { nodes: OperationNode[]; edges: OperationEdge[] } {
   const nodeOverrides = overlay?.nodes ?? {};
   const edgeOverrides = overlay?.edges ?? {};
+  const ghostNodeIds = new Set(definition.nodes.filter((node) => isGhostId(node.id)).map((node) => node.id));
 
   const nodes = definition.nodes.map((node) => {
     const override = nodeOverrides[node.id];
@@ -53,15 +79,19 @@ export function mergeFlow(
     const override = edgeOverrides[edge.id];
     const waypoints: Waypoint[] = override?.waypoints ?? edge.data?.waypoints ?? [];
     const baseLabel = typeof edge.label === "string" ? edge.label : "";
-    const merged: OperationEdge = {
+    const rawSource =
+      override && "sourceHandle" in override ? override.sourceHandle : edge.sourceHandle;
+    const rawTarget =
+      override && "targetHandle" in override ? override.targetHandle : edge.targetHandle;
+    const merged: OperationEdge = applyDefaultEdgeVisuals({
       ...edge,
-      sourceHandle: override && "sourceHandle" in override ? override.sourceHandle : edge.sourceHandle,
-      targetHandle: override && "targetHandle" in override ? override.targetHandle : edge.targetHandle,
+      sourceHandle: renderSourceHandle(edge, rawSource ?? undefined, ghostNodeIds),
+      targetHandle: renderTargetHandle(edge, rawTarget ?? undefined, ghostNodeIds),
       label: override?.label !== undefined ? override.label : baseLabel,
       type: "waypoint",
       hidden: Boolean(override?.hidden),
       data: { ...edge.data, waypoints },
-    };
+    });
     return merged;
   });
 
@@ -70,18 +100,28 @@ export function mergeFlow(
       continue;
     }
     const waypoints: Waypoint[] = override.waypoints ?? [];
-    edges.push({
-      id: edgeId,
-      source: override.created.source,
-      target: override.created.target,
-      sourceHandle: override.sourceHandle ?? undefined,
-      targetHandle: override.targetHandle ?? undefined,
-      type: "waypoint",
-      hidden: Boolean(override.hidden),
-      label: "Conexao manual",
-      style: EDGE_STYLE_MANUAL,
-      data: { waypoints },
-    });
+    edges.push(
+      applyDefaultEdgeVisuals({
+        id: edgeId,
+        source: override.created.source,
+        target: override.created.target,
+        sourceHandle: renderSourceHandle(
+          { id: edgeId, source: override.created.source, target: override.created.target } as OperationEdge,
+          override.sourceHandle ?? undefined,
+          ghostNodeIds,
+        ),
+        targetHandle: renderTargetHandle(
+          { id: edgeId, source: override.created.source, target: override.created.target } as OperationEdge,
+          override.targetHandle ?? undefined,
+          ghostNodeIds,
+        ),
+        type: "waypoint",
+        hidden: Boolean(override.hidden),
+        label: "Conexao manual",
+        style: EDGE_STYLE_MANUAL,
+        data: { waypoints },
+      }),
+    );
   }
 
   return { nodes, edges };
@@ -124,8 +164,8 @@ export function extractOverlay(
   for (const edge of edges) {
     const base = edgeDefaults.get(edge.id);
     const override: EdgeOverride = {};
-    const sourceHandle = edge.sourceHandle ?? null;
-    const targetHandle = edge.targetHandle ?? null;
+    const sourceHandle = toSourceHandleId(edge.sourceHandle ?? undefined) ?? null;
+    const targetHandle = toTargetHandleId(edge.targetHandle ?? undefined) ?? null;
     const waypoints = (edge.data?.waypoints ?? []) as Waypoint[];
     const baseWaypoints = (base?.data?.waypoints ?? []) as Waypoint[];
     if (JSON.stringify(waypoints) !== JSON.stringify(baseWaypoints)) {
@@ -148,10 +188,12 @@ export function extractOverlay(
       continue;
     }
 
-    if (sourceHandle !== (base.sourceHandle ?? null)) {
+    const baseSource = toSourceHandleId(base.sourceHandle ?? undefined) ?? null;
+    const baseTarget = toTargetHandleId(base.targetHandle ?? undefined) ?? null;
+    if (sourceHandle !== baseSource) {
       override.sourceHandle = sourceHandle;
     }
-    if (targetHandle !== (base.targetHandle ?? null)) {
+    if (targetHandle !== baseTarget) {
       override.targetHandle = targetHandle;
     }
     if (Object.keys(override).length > 0) {

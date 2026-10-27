@@ -1,3 +1,5 @@
+import { applyDefaultEdgeVisuals } from "./flowEdgeStyle";
+import { sourceHandleForSide, targetHandleForSide } from "./flowHandles";
 import {
   addEdge,
   reconnectEdge,
@@ -16,6 +18,7 @@ import { computeLaneY } from "./flowLanes";
 import { buildPhaseMap, buildSentinelBlueprint } from "./flowPhaseView";
 import {
   EMPTY_OVERLAY,
+  GHOST_EDGE_ID_PREFIX,
   isGhostEdgeId,
   isGhostId,
   type FlowDefinition,
@@ -62,8 +65,8 @@ export interface FlowLayoutController {
   selectedEdgeId: string | null;
   selectEdge: (edgeId: string | null) => void;
   setEdgeLabel: (edgeId: string, label: string) => void;
-  /** Escolhe em que lado do sentinela a conexao pontilhada encosta. */
-  setEdgeSide: (edgeId: string, side: HandleSide) => void;
+  /** Escolhe o lado da origem ou do destino da conexao selecionada. */
+  setEdgeSide: (edgeId: string, side: HandleSide, end: "source" | "target") => void;
   mapNodes: OperationNode[];
   mapEdges: OperationEdge[];
   onMapNodesChange: OnNodesChange<OperationNode>;
@@ -354,9 +357,11 @@ export function useFlowLayout(definition: FlowDefinition, documentKey: FlowDocum
     if (Object.keys(lanes).length === 0) {
       return visibleEdges;
     }
-    return visibleEdges.map((edge) =>
-      lanes[edge.id] === undefined ? edge : { ...edge, data: { ...edge.data, laneY: lanes[edge.id] } },
-    );
+    return visibleEdges.map((edge) => {
+      const withLane =
+        lanes[edge.id] === undefined ? edge : { ...edge, data: { ...edge.data, laneY: lanes[edge.id] } };
+      return withLane.markerEnd ? withLane : applyDefaultEdgeVisuals(withLane);
+    });
   }, [level, nodes, visibleEdges]);
 
   const overlay = useMemo<FlowOverlay>(() => {
@@ -596,28 +601,53 @@ export function useFlowLayout(definition: FlowDefinition, documentKey: FlowDocum
     [setEdges],
   );
 
+  const handleForSide = useCallback((nodeId: string, side: HandleSide, end: "source" | "target") => {
+    if (isGhostId(nodeId)) {
+      return side;
+    }
+    return end === "source" ? sourceHandleForSide(side) : targetHandleForSide(side);
+  }, []);
+
+  const realEdgeIdFromGhost = useCallback((ghostEdgeId: string, ownerPhaseId?: string) => {
+    if (!ownerPhaseId) {
+      return null;
+    }
+    const prefix = `${GHOST_EDGE_ID_PREFIX}${ownerPhaseId}-`;
+    if (!ghostEdgeId.startsWith(prefix)) {
+      return null;
+    }
+    return ghostEdgeId.slice(prefix.length);
+  }, []);
+
   /**
-   * Lado do sentinela onde a conexao pontilhada encosta.
-   *
-   * Existe porque o arraste da ponta ate um conector nao acerta todos os lados
-   * de forma confiavel (o alvo do React Flow falha no lado de cima). Pelos
-   * botoes a escolha e direta e vale para os quatro lados.
+   * Escolhe o lado da origem ou do destino (nos reais usam *-in/*-out; sentinelas
+   * usam ids simples). Conexoes pontilhadas espelham o handle da etapa real.
    */
   const setEdgeSide = useCallback(
-    (edgeId: string, side: HandleSide) => {
-      setEdges((current) =>
-        current.map((edge) => {
-          if (edge.id !== edgeId) {
-            return edge;
+    (edgeId: string, side: HandleSide, end: "source" | "target") => {
+      setEdges((current) => {
+        const selected = current.find((edge) => edge.id === edgeId);
+        if (!selected) {
+          return current;
+        }
+        const nodeId = end === "source" ? selected.source : selected.target;
+        const handle = handleForSide(nodeId, side, end);
+        const pairedRealId =
+          isGhostEdgeId(edgeId) ? realEdgeIdFromGhost(edgeId, selected.data?.phaseId as string | undefined) : null;
+
+        return current.map((edge) => {
+          if (edge.id === edgeId) {
+            return end === "source" ? { ...edge, sourceHandle: handle } : { ...edge, targetHandle: handle };
           }
-          // A ponta do sentinela e a origem nas conexoes "VEM DE" e o destino
-          // nas "VAI PARA".
-          return isGhostId(edge.source) ? { ...edge, sourceHandle: side } : { ...edge, targetHandle: side };
-        }),
-      );
+          if (pairedRealId && edge.id === pairedRealId && !isGhostEdgeId(edge.id)) {
+            return end === "source" ? { ...edge, sourceHandle: handle } : { ...edge, targetHandle: handle };
+          }
+          return edge;
+        });
+      });
       commitHistory();
     },
-    [commitHistory, setEdges],
+    [commitHistory, handleForSide, realEdgeIdFromGhost, setEdges],
   );
 
   // Remover uma conexao no modo edicao apenas a oculta: o padrao continua no codigo
@@ -668,14 +698,14 @@ export function useFlowLayout(definition: FlowDefinition, documentKey: FlowDocum
       const id = `manual-${Date.now().toString(36)}`;
       setEdges((current) =>
         addEdge<OperationEdge>(
-          {
+          applyDefaultEdgeVisuals({
             ...connection,
             id,
             type: "waypoint",
             label: "Conexao manual",
             style: { stroke: "#2563eb", strokeWidth: 1.9, strokeDasharray: "7 4" },
             data: { waypoints: [] },
-          },
+          }),
           current,
         ),
       );

@@ -110,8 +110,42 @@ def validate_flow_definition(payload: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _normalize_edge_visual(edge: dict[str, Any]) -> dict[str, Any]:
+    """Preenche markerEnd e estilo minimo quando a IA devolve arestas bare (source/target)."""
+    if edge.get("markerEnd"):
+        return edge
+    class_name = str(edge.get("className") or "")
+    if class_name == "cycle-return":
+        stroke, width, dash = "#0d9488", 2.4, None
+    elif class_name == "exception-flow":
+        stroke, width, dash = "#be7b62", 1.4, "5 4"
+    else:
+        stroke, width, dash = "#52727b", 1.9, None
+    style = dict(edge.get("style") or {})
+    style.setdefault("stroke", stroke)
+    style.setdefault("strokeWidth", width)
+    if dash and "strokeDasharray" not in style:
+        style["strokeDasharray"] = dash
+    color = style.get("stroke", stroke)
+    return {
+        **edge,
+        "style": style,
+        "markerEnd": {
+            "type": "arrowclosed",
+            "width": 18,
+            "height": 18,
+            "color": color,
+        },
+    }
+
+
 def normalize_imported_definition(raw: dict[str, Any], flow_key: str) -> dict[str, Any]:
     """Monta objeto pronto para armazenar e converter no frontend."""
+    raw_edges = raw.get("edges") or []
+    edges = [
+        _normalize_edge_visual(item) if isinstance(item, dict) else item
+        for item in raw_edges
+    ]
     return {
         "schema_version": int(raw.get("schema_version") or 1),
         "id": flow_key,
@@ -120,5 +154,5 @@ def normalize_imported_definition(raw: dict[str, Any], flow_key: str) -> dict[st
         "subtitle": str(raw.get("subtitle") or ""),
         "phases": raw.get("phases") or [],
         "nodes": raw.get("nodes") or [],
-        "edges": raw.get("edges") or [],
+        "edges": edges,
     }

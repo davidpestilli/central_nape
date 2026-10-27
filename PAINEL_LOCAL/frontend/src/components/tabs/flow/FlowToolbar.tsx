@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { FlowDefinition, ViewLevel } from "./flowTypes";
-import { isGhostEdgeId } from "./flowTypes";
+import { handleMatchesSide } from "./flowHandles";
+import type { FlowDefinition, HandleSide, ViewLevel } from "./flowTypes";
+import { isGhostId } from "./flowTypes";
 import type { FlowLayoutController } from "./useFlowLayout";
 
 interface FlowToolbarProps {
@@ -130,28 +131,37 @@ export function FlowToolbar({ controller, definition, expanded, onToggleExpanded
               />
             ) : null}
             <ToolButton label="Limpar" onClick={() => controller.setEdgeLabel(selectedEdge.id, "")} title="Deixar a conexao sem texto" />
-            {isGhostEdgeId(selectedEdge.id) ? (
-              <>
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Lado</span>
-                {([
-                  ["left", "←", "Encostar no lado esquerdo do cartao pontilhado"],
-                  ["top", "↑", "Encostar no lado de cima do cartao pontilhado"],
-                  ["right", "→", "Encostar no lado direito do cartao pontilhado"],
-                  ["bottom", "↓", "Encostar no lado de baixo do cartao pontilhado"],
-                ] as const).map(([side, seta, dica]) => (
-                  <ToolButton
-                    key={side}
-                    label={seta}
-                    title={dica}
-                    active={
-                      (typeof selectedEdge.sourceHandle === "string" ? selectedEdge.sourceHandle : "") === side ||
-                      (typeof selectedEdge.targetHandle === "string" ? selectedEdge.targetHandle : "") === side
-                    }
-                    onClick={() => controller.setEdgeSide(selectedEdge.id, side)}
-                  />
-                ))}
-              </>
-            ) : null}
+            {(["source", "target"] as const).map((end) => {
+              const nodeId = end === "source" ? selectedEdge.source : selectedEdge.target;
+              const nodeTitle = titleOf(nodeId);
+              const endLabel = end === "source" ? "Origem" : "Destino";
+              const hint = isGhostId(nodeId) ? "cartao pontilhado" : "etapa";
+              return (
+                <span key={end} className="flex flex-wrap items-center gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    {endLabel} ({hint}: {nodeTitle})
+                  </span>
+                  {([
+                    ["left", "←", `Lado esquerdo — ${endLabel.toLowerCase()}`],
+                    ["top", "↑", `Lado de cima — ${endLabel.toLowerCase()}`],
+                    ["right", "→", `Lado direito — ${endLabel.toLowerCase()}`],
+                    ["bottom", "↓", `Lado de baixo — ${endLabel.toLowerCase()}`],
+                  ] as const).map(([side, seta, dica]) => (
+                    <ToolButton
+                      key={`${end}-${side}`}
+                      label={seta}
+                      title={dica}
+                      active={handleMatchesSide(
+                        end === "source" ? selectedEdge.sourceHandle : selectedEdge.targetHandle,
+                        side as HandleSide,
+                        end,
+                      )}
+                      onClick={() => controller.setEdgeSide(selectedEdge.id, side as HandleSide, end)}
+                    />
+                  ))}
+                </span>
+              );
+            })}
           </>
         ) : (
           <>

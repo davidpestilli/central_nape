@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from painel.fluxograma_validation import validate_flow_definition
+from painel.fluxograma_validation import normalize_imported_definition, validate_flow_definition
 from painel.services import (
     SITE_CREDENTIAL_MAP,
     _build_branch_commit_message,
@@ -287,6 +287,23 @@ class FlowDefinitionValidationTests(SimpleTestCase):
         }
         errors = validate_flow_definition(payload)
         self.assertTrue(any("ghost" in item for item in errors))
+
+    def test_normalize_import_adds_marker_to_bare_edges(self):
+        normalized = normalize_imported_definition(
+            {
+                "schema_version": 1,
+                "label": "Enderecos",
+                "title": "t",
+                "subtitle": "s",
+                "phases": [],
+                "nodes": [],
+                "edges": [{"id": "e1", "source": "a", "target": "b"}],
+            },
+            "enderecos",
+        )
+        edge = normalized["edges"][0]
+        self.assertIn("markerEnd", edge)
+        self.assertEqual(edge["markerEnd"]["type"], "arrowclosed")
 
 
 class AzdoRepoParsingTests(SimpleTestCase):

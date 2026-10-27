@@ -26,13 +26,22 @@ function pickInitialSelection(
   flowKey: FlowId,
 ): { versionId: string; flowKey: FlowId } | null {
   const published = items.filter((item) => item.status === "publicado");
+  const drafts = items.filter((item) => item.status === "rascunho");
   const matchActive = published.find((item) => item.version_id === activeVersionId && item.flow_key === flowKey);
   if (matchActive) {
     return { versionId: matchActive.version_id, flowKey: matchActive.flow_key as FlowId };
   }
+  const draftActive = drafts.find((item) => item.version_id === activeVersionId && item.flow_key === flowKey);
+  if (draftActive) {
+    return { versionId: draftActive.version_id, flowKey: draftActive.flow_key as FlowId };
+  }
   const matchFlow = published.find((item) => item.flow_key === flowKey);
   if (matchFlow) {
     return { versionId: matchFlow.version_id, flowKey: matchFlow.flow_key as FlowId };
+  }
+  const draftFlow = drafts.find((item) => item.flow_key === flowKey);
+  if (draftFlow) {
+    return { versionId: draftFlow.version_id, flowKey: draftFlow.flow_key as FlowId };
   }
   const anyPublished = published[0];
   if (anyPublished) {
@@ -112,7 +121,26 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
   }, [activeVersionId, mode, refreshCatalog]);
 
   useEffect(() => {
-    if (!selection) {
+    if (!draftVersionId && activeVersionId) {
+      setDraftVersionId(activeVersionId);
+    }
+  }, [activeVersionId, draftVersionId]);
+
+  const resolvedDocument = useMemo((): { versionId: string; flowKey: FlowId } | null => {
+    if (selection) {
+      return selection;
+    }
+    if (draftVersionId) {
+      const hit = catalog.find((item) => item.version_id === draftVersionId && item.flow_key === mode);
+      if (hit) {
+        return { versionId: draftVersionId, flowKey: mode };
+      }
+    }
+    return null;
+  }, [catalog, draftVersionId, mode, selection]);
+
+  useEffect(() => {
+    if (!resolvedDocument) {
       const fallback = offlineFallbackDefinition(activeVersionId, mode) ?? flowDefinitions[mode];
       setDefinition(fallback);
       setDocumentStatus("sem documento remoto");
@@ -122,18 +150,21 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
     void (async () => {
       setLoadError("");
       try {
-        const detail = await fetchFlowDocument(selection.versionId, selection.flowKey);
+        const detail = await fetchFlowDocument(resolvedDocument.versionId, resolvedDocument.flowKey);
         if (!active) {
           return;
         }
         const doc = detail.document;
         setDocumentStatus(doc.status);
-        const fromStore = storedDefinitionToFlowDefinition(doc.definition, selection.flowKey);
+        const fromStore = storedDefinitionToFlowDefinition(doc.definition, resolvedDocument.flowKey);
         if (fromStore) {
           setDefinition(fromStore);
+          if (doc.status === "rascunho" && !selection) {
+            setSelection(resolvedDocument);
+          }
           return;
         }
-        const offline = offlineFallbackDefinition(selection.versionId, selection.flowKey);
+        const offline = offlineFallbackDefinition(resolvedDocument.versionId, resolvedDocument.flowKey);
         if (offline) {
           setDefinition(offline);
           setLoadError("Definicao remota ausente; exibindo fallback compilado.");
@@ -145,8 +176,8 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
         if (!active) {
           return;
         }
-        const offline = offlineFallbackDefinition(selection.versionId, selection.flowKey);
-        setDefinition(offline ?? flowDefinitions[selection.flowKey]);
+        const offline = offlineFallbackDefinition(resolvedDocument.versionId, resolvedDocument.flowKey);
+        setDefinition(offline ?? flowDefinitions[resolvedDocument.flowKey]);
         setDocumentStatus("offline");
         setLoadError("Backend indisponivel; exibindo fallback local quando existir.");
       }
@@ -154,7 +185,7 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
     return () => {
       active = false;
     };
-  }, [selection, activeVersionId, mode]);
+  }, [resolvedDocument, selection, activeVersionId, mode]);
 
   const publishedOptions = useMemo(
     () => catalog.filter((item) => item.status === "publicado"),
@@ -162,11 +193,19 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
   );
 
   const selectedMeta = useMemo(
-    () => catalog.find((item) => item.version_id === selection?.versionId && item.flow_key === selection?.flowKey),
-    [catalog, selection],
+    () =>
+      catalog.find(
+        (item) => item.version_id === resolvedDocument?.versionId && item.flow_key === resolvedDocument?.flowKey,
+      ),
+    [catalog, resolvedDocument],
   );
 
-  const versionLabel = selectedMeta?.version_title ?? selection?.versionId ?? activeVersionId;
+  const draftOptions = useMemo(
+    () => catalog.filter((item) => item.status === "rascunho"),
+    [catalog],
+  );
+
+  const versionLabel = selectedMeta?.version_title ?? resolvedDocument?.versionId ?? activeVersionId;
 
   const tryChangeMode = (next: FlowId) => {
     if (section !== "flow") {
@@ -198,17 +237,17 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
       }
       await refreshCatalog();
       setSelection({ versionId: draftVersionId, flowKey: mode });
-      setAdminMessage("Rascunho cadastrado.");
+      setAdminMessage(result.reused ? "Rascunho ja existia; reaberto para edicao." : "Rascunho cadastrado.");
     } catch {
-      setAdminMessage("Falha ao cadastrar rascunho.");
+      setAdminMessage("Falha ao cadastrar rascunho (backend indisponivel?).");
     } finally {
       setBusy(false);
     }
   };
 
   const handleImportDefinition = async (file: File) => {
-    if (!selection) {
-      setAdminMessage("Selecione um documento rascunho.");
+    if (!resolvedDocument) {
+      setAdminMessage("Cadastre ou selecione um rascunho antes de importar.");
       return;
     }
     setBusy(true);
@@ -216,14 +255,14 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
     try {
       const text = await file.text();
       const payload = JSON.parse(text) as Record<string, unknown>;
-      const result = await importFlowDefinition(selection.versionId, selection.flowKey, payload);
+      const result = await importFlowDefinition(resolvedDocument.versionId, resolvedDocument.flowKey, payload);
       if (!result.ok) {
         setAdminMessage(result.erro ?? "Importacao recusada.");
         return;
       }
       await refreshCatalog();
       setDocumentStatus(result.document.status);
-      const parsed = storedDefinitionToFlowDefinition(result.document.definition, selection.flowKey);
+      const parsed = storedDefinitionToFlowDefinition(result.document.definition, resolvedDocument.flowKey);
       if (parsed) {
         setDefinition(parsed);
       }
@@ -236,13 +275,13 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
   };
 
   const handlePublish = async () => {
-    if (!selection) {
+    if (!resolvedDocument) {
       return;
     }
     setBusy(true);
     setAdminMessage("");
     try {
-      const result = await publishFlowDocument(selection.versionId, selection.flowKey);
+      const result = await publishFlowDocument(resolvedDocument.versionId, resolvedDocument.flowKey);
       if (!result.ok) {
         setAdminMessage(result.erro ?? "Falha ao publicar.");
         return;
@@ -257,7 +296,7 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
     }
   };
 
-  const adminTarget = selection ?? (draftVersionId ? { versionId: draftVersionId, flowKey: mode } : null);
+  const adminTarget = resolvedDocument ?? (draftVersionId ? { versionId: draftVersionId, flowKey: mode } : null);
 
   return (
     <div className="flex min-h-0 flex-col gap-3">
@@ -384,7 +423,7 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
               ) : null}
               <button
                 type="button"
-                disabled={busy || !selection}
+                disabled={busy || !resolvedDocument}
                 className="rounded-full border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:bg-slate-100 disabled:opacity-50"
                 onClick={() => importRef.current?.click()}
               >
@@ -405,13 +444,34 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
               />
               <button
                 type="button"
-                disabled={busy || !selection || !selectedMeta?.has_definition}
+                disabled={busy || !resolvedDocument || !selectedMeta?.has_definition}
                 className="rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
                 onClick={() => void handlePublish()}
               >
                 Publicar
               </button>
             </div>
+            {draftOptions.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="text-[10px] font-semibold uppercase text-slate-400">Rascunhos no store</span>
+                {draftOptions.map((item) => (
+                  <button
+                    key={`${item.version_id}-${item.flow_key}`}
+                    type="button"
+                    className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+                    onClick={() => {
+                      setDraftVersionId(item.version_id);
+                      setMode(item.flow_key as FlowId);
+                      setSelection({ versionId: item.version_id, flowKey: item.flow_key as FlowId });
+                      setAdminMessage("Rascunho selecionado.");
+                    }}
+                  >
+                    {item.version_title} · {item.flow_key}
+                    {item.has_definition ? " · com JSON" : ""}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             {adminMessage ? <p className="mt-2 text-xs font-semibold text-slate-600">{adminMessage}</p> : null}
           </section>
 
@@ -424,13 +484,9 @@ export function RulesTab({ activeVersionId }: RulesTabProps) {
 
           {definition ? (
             <FlowSection
-              key={`${selection?.versionId ?? "local"}-${selection?.flowKey ?? mode}-${definition.title}`}
+              key={`${resolvedDocument?.versionId ?? "local"}-${resolvedDocument?.flowKey ?? mode}-${definition.title}`}
               definition={definition}
-              documentKey={
-                selection && documentStatus === "publicado"
-                  ? { versionId: selection.versionId, flowKey: selection.flowKey }
-                  : null
-              }
+              documentKey={resolvedDocument}
               versionLabel={versionLabel}
               documentStatus={documentStatus}
             />
