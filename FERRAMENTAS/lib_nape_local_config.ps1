@@ -17,7 +17,7 @@ function Get-LocalSiglaUsuario {
         return $value
     }
 
-    return "WS-DSDP"
+    return "NAPE_PE"
 }
 
 function Get-LocalSenhaUsuario {
@@ -61,6 +61,81 @@ function Get-LocalMysqlAvipeValue {
     }
 
     return $DefaultValue
+}
+
+function Get-LocalMysqlEprocUser {
+    param($Config)
+
+    $value = [string] $Config.local_mysql_eproc_user
+    if ($value) {
+        return $value
+    }
+
+    # Mesmo usuario da 1G legada no config.ini.example / overlay local.
+    return "virtual"
+}
+
+function Get-LocalMysqlEprocHmlPasswordKv {
+    param($Config)
+
+    $value = [string] $Config.local_mysql_eproc_hml_password
+    if ($value) {
+        return $value
+    }
+
+    return "kv:mysql-eproc-password"
+}
+
+function Apply-LocalMultibaseKeyVaultAliases {
+    param(
+        $Config,
+        [string] $Content
+    )
+
+    $passwordKv = Get-LocalMysqlEprocHmlPasswordKv -Config $Config
+    $mysqlUser = Get-LocalMysqlEprocUser -Config $Config
+    $updatedContent = $Content
+
+    $baseSections = [regex]::Matches($updatedContent, '(?m)^\s*\[(base:[^\]]+)\]\s*$') | ForEach-Object {
+        $_.Groups[1].Value
+    } | Select-Object -Unique
+
+    foreach ($sectionName in $baseSections) {
+        if (-not (Get-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "mysql.password")) {
+            continue
+        }
+        $updatedContent = Set-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "mysql.user" -Value $mysqlUser
+        $updatedContent = Set-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "mysql.password" -Value $passwordKv
+    }
+
+    return $updatedContent
+}
+
+function Apply-LocalMultibaseEprocApiOverrides {
+    param(
+        $Config,
+        [string] $Content
+    )
+
+    $sigla = Get-LocalSiglaUsuario -Config $Config
+    $senha = Get-LocalSenhaUsuario -Config $Config
+    $updatedContent = $Content
+
+    $baseSections = [regex]::Matches($updatedContent, '(?m)^\s*\[(base:[^\]]+)\]\s*$') | ForEach-Object {
+        $_.Groups[1].Value
+    } | Select-Object -Unique
+
+    foreach ($sectionName in $baseSections) {
+        if (Get-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "eproc_api.sigla_usuario") {
+            $updatedContent = Set-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "eproc_api.sigla_usuario" -Value $sigla
+        }
+        $senhaUsuario = Get-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "eproc_api.senha_usuario"
+        if ($senhaUsuario -and $senhaUsuario.StartsWith("kv:")) {
+            $updatedContent = Set-IniValue -Content $updatedContent -SectionName $sectionName -KeyName "eproc_api.senha_usuario" -Value $senha
+        }
+    }
+
+    return $updatedContent
 }
 
 function Get-LocalWorkerName {
@@ -167,6 +242,28 @@ function Get-IniValue {
     return ""
 }
 
+function Get-LocalHmlConfigPath {
+    param([string] $TargetPath)
+
+    $hmlPath = Join-Path $TargetPath "config.hml.ini"
+    if (Test-Path -LiteralPath $hmlPath) {
+        return $hmlPath
+    }
+
+    return ""
+}
+
+function Get-LocalHmlConfigContent {
+    param([string] $TargetPath)
+
+    $hmlPath = Get-LocalHmlConfigPath -TargetPath $TargetPath
+    if (-not $hmlPath) {
+        return ""
+    }
+
+    return Get-Content -LiteralPath $hmlPath -Raw -Encoding UTF8
+}
+
 function Get-LocalCodTipoDocumento {
     param(
         $Config,
@@ -178,12 +275,11 @@ function Get-LocalCodTipoDocumento {
         return $explicit
     }
 
-    $hmlPath = Join-Path $TargetPath "config.hml.ini"
-    if (-not (Test-Path -LiteralPath $hmlPath)) {
+    $hmlContent = Get-LocalHmlConfigContent -TargetPath $TargetPath
+    if (-not $hmlContent) {
         return ""
     }
 
-    $hmlContent = Get-Content -LiteralPath $hmlPath -Raw -Encoding UTF8
     return Get-IniValue -Content $hmlContent -SectionName "eproc_api" -KeyName "cod_tipo_documento"
 }
 
@@ -270,6 +366,117 @@ function Set-IniValue {
     return (Normalize-IniSections -Content ($lines -join [Environment]::NewLine))
 }
 
+function Remove-IniSection {
+    param(
+        [string] $Content,
+        [string] $SectionName
+    )
+
+    $lines = [System.Collections.Generic.List[string]](Split-IniLines -Content $Content)
+    $output = New-Object System.Collections.Generic.List[string]
+    $skipSection = $false
+
+    foreach ($line in $lines) {
+        if ($line -match "^\s*\[(.+)\]\s*$") {
+            $skipSection = ($matches[1] -eq $SectionName)
+            if ($skipSection) {
+                continue
+            }
+        }
+
+        if (-not $skipSection) {
+            $output.Add($line)
+        }
+    }
+
+    while ($output.Count -gt 0 -and [string]::IsNullOrWhiteSpace($output[$output.Count - 1])) {
+        $output.RemoveAt($output.Count - 1)
+    }
+
+    return ($output -join [Environment]::NewLine)
+}
+
+function Get-IniSectionBlock {
+    param(
+        [string] $Content,
+        [string] $SectionName
+    )
+
+    $lines = Split-IniLines -Content $Content
+    $block = New-Object System.Collections.Generic.List[string]
+    $inSection = $false
+
+    foreach ($line in $lines) {
+        if ($line -match "^\s*\[(.+)\]\s*$") {
+            if ($inSection) {
+                break
+            }
+            $inSection = ($matches[1] -eq $SectionName)
+            if ($inSection) {
+                $block.Add($line)
+            }
+            continue
+        }
+
+        if ($inSection) {
+            $block.Add($line)
+        }
+    }
+
+    if ($block.Count -eq 0) {
+        return ""
+    }
+
+    return ($block -join [Environment]::NewLine)
+}
+
+function Merge-MultibaseFromHmlConfig {
+    param(
+        [string] $Content,
+        [string] $TargetPath
+    )
+
+    $hmlContent = Get-LocalHmlConfigContent -TargetPath $TargetPath
+    if (-not $hmlContent) {
+        return $Content
+    }
+
+    $updatedContent = $Content
+    $geralMultibaseKeys = @(
+        "bases",
+        "bases_obitos",
+        "base_legado",
+        "max_falhas_base",
+        "voltas_suspensao_base"
+    )
+
+    foreach ($key in $geralMultibaseKeys) {
+        $value = Get-IniValue -Content $hmlContent -SectionName "geral" -KeyName $key
+        if ($value) {
+            $updatedContent = Set-IniValue -Content $updatedContent -SectionName "geral" -KeyName $key -Value $value
+        }
+    }
+
+    $baseSections = [regex]::Matches($hmlContent, '(?m)^\s*\[(base:[^\]]+)\]\s*$') | ForEach-Object {
+        $_.Groups[1].Value
+    } | Select-Object -Unique
+
+    foreach ($sectionName in $baseSections) {
+        $block = Get-IniSectionBlock -Content $hmlContent -SectionName $sectionName
+        if (-not $block) {
+            continue
+        }
+
+        $updatedContent = Remove-IniSection -Content $updatedContent -SectionName $sectionName
+        if ($updatedContent -and -not $updatedContent.EndsWith([Environment]::NewLine)) {
+            $updatedContent += [Environment]::NewLine
+        }
+        $updatedContent += ([Environment]::NewLine + $block)
+    }
+
+    return $updatedContent
+}
+
 function Resolve-LocalConfigSourcePath {
     param(
         [string] $TargetPath,
@@ -286,6 +493,11 @@ function Resolve-LocalConfigSourcePath {
         return $overlayPath
     }
 
+    $hmlPath = Get-LocalHmlConfigPath -TargetPath $TargetPath
+    if ($hmlPath) {
+        return $hmlPath
+    }
+
     throw "Nao foi possivel localizar config.ini.example em '$TargetPath' nem o overlay local em '$OverlayRoot'."
 }
 
@@ -298,8 +510,10 @@ function Add-LocalConfigHeader {
 
     $header = @(
         "# Configuracao local do NAPE (copia ajustada)",
-        "# Estrutura herdada de config.ini.example da versao.",
+        "# Base: config.ini.example da versao (estrutura e [mysql] 1G locais).",
         "# Overrides operacionais locais aplicados por NAPE_LOCAL (ver nape_local.config.json).",
+        "# Multi-base eProc: [geral] bases* e [base:*] do config.hml.ini (hosts, localizadores).",
+        "# mysql.password e eproc_api login das bases extras ajustados ao nape-app-kv/local.",
         "# [eproc_api] cod_tipo_documento segue config.hml.ini da versao (nao o example).",
         "# [urls]/[credenciais]/[geral] CRCJud local: API HML, CA bundle, credenciais e sleep_obitos.",
         ""
@@ -413,6 +627,37 @@ function Assert-LocalConfigStructure {
                 throw "O config.ini gerado tem eproc_api.cod_tipo_documento='$actual', mas o padrao local deve seguir o HML ('$expected')."
             }
         }
+
+        $hmlContent = Get-LocalHmlConfigContent -TargetPath $TargetPath
+        if ($hmlContent) {
+            $expectedBases = Get-IniValue -Content $hmlContent -SectionName "geral" -KeyName "bases"
+            if ($expectedBases) {
+                $actualBases = Get-IniValue -Content $updatedContent -SectionName "geral" -KeyName "bases"
+                if ($actualBases -ne $expectedBases) {
+                    throw "O config.ini gerado tem geral.bases='$actualBases', mas o HML define '$expectedBases'."
+                }
+
+                $baseLegado = Get-IniValue -Content $hmlContent -SectionName "geral" -KeyName "base_legado"
+                if (-not $baseLegado) {
+                    $baseLegado = "1g"
+                }
+
+                foreach ($code in ($expectedBases -split "," | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })) {
+                    if ($code -eq $baseLegado.Trim().ToLower()) {
+                        continue
+                    }
+
+                    $sectionName = "base:$code"
+                    if (-not (Get-IniSectionBlock -Content $hmlContent -SectionName $sectionName)) {
+                        continue
+                    }
+
+                    if (-not (Get-IniSectionBlock -Content $updatedContent -SectionName $sectionName)) {
+                        throw "O config.ini gerado nao possui a secao [$sectionName] exigida pelo multibase do HML."
+                    }
+                }
+            }
+        }
     }
 
     return $updatedContent
@@ -432,6 +677,9 @@ function Ensure-LocalRuntimeConfig {
     $content = Get-Content -LiteralPath $sourcePath -Raw -Encoding UTF8
     $content = Add-LocalConfigHeader -Content $content
     $updatedContent = Apply-LocalConfigOverrides -Config $Config -Content $content -TargetPath $TargetPath
+    $updatedContent = Merge-MultibaseFromHmlConfig -Content $updatedContent -TargetPath $TargetPath
+    $updatedContent = Apply-LocalMultibaseKeyVaultAliases -Config $Config -Content $updatedContent
+    $updatedContent = Apply-LocalMultibaseEprocApiOverrides -Config $Config -Content $updatedContent
     $updatedContent = Assert-LocalConfigStructure -Content $updatedContent -TargetPath $TargetPath -Config $Config
 
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

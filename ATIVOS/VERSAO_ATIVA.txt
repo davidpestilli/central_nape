@@ -1,4 +1,3 @@
-VERSAO_ATIVA=2026-10-19_9cd3f63
-TIPO=branch
-BRANCH=feature/2026-10-19_9cd3f63-renajud-fontes-coletor
-CAMINHO=C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-19_9cd3f63\branches\feature__2026-10-19_9cd3f63-renajud-fontes-coletor\nape-api
+VERSAO_ATIVA=2026-10-27_0bc94d9
+TIPO=ajustado
+CAMINHO=C:\Users\dpestilli\projetos\NAPE_LOCAL\VERSOES\2026-10-27_0bc94d9\ajustado\nape-api

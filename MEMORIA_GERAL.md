@@ -959,3 +959,53 @@ baseline quando existir na maquina.
 - a estrutura `base` e `ajustado` foi criada automaticamente pela rotina da raiz do `NAPE_LOCAL`
 - a nova `ajustado` nasceu da `base`, sem reaproveitar alterações funcionais da versão ativa anterior
 - a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-10-27 - automação de nova versão (0bc94d9) e multibase local
+
+### Versão recebida e ativação
+
+- nova versão preparada: `2026-10-27_0bc94d9`
+- commit remoto identificado: `0bc94d9e2e4b05ad6e06e922f381b4d8747a3499`
+- resumo do commit: Merged PR 70212: config(prd): IP do banco do eProc Criminal corrigido para 10.191.56.23
+- a estrutura `base` e `ajustado` foi criada automaticamente pela rotina da raiz do `NAPE_LOCAL`
+- a nova `ajustado` nasceu da `base`, sem reaproveitar alterações funcionais da versão ativa anterior
+- versão ativa registrada em `ATIVOS/VERSAO_ATIVA.txt` (`TIPO=ajustado`, caminho `...\2026-10-27_0bc94d9\ajustado\nape-api`)
+- worker local validado com pesquisas em **1g**, **ef**, **cr** e **2g**; telemetria `NAPE_METRICA` já inclui `"base"` (`metrica_localizador.py`) — alimenta coletor/Watcher sem branch adicional no `nape-api` só para emitir `base`
+
+### Geração do `config.ini` multibase (`FERRAMENTAS/lib_nape_local_config.ps1`)
+
+Decisão operacional: **não** copiar o `config.hml.ini` inteiro para o `ajustado` (quebraria Key Vault local, MySQL AVIPE e credenciais). O fluxo `Ensure-LocalRuntimeConfig` passou a:
+
+1. **Base do arquivo:** `config.ini.example` da versão (estrutura local, `[mysql]` 1G, Key Vault `nape-app-kv`, worker/telemetria locais).
+2. **Do HML (somente multibase):** `Merge-MultibaseFromHmlConfig` traz de `config.hml.ini` da mesma versão:
+   - em `[geral]`: `bases`, `bases_obitos`, `base_legado`, `max_falhas_base`, `voltas_suspensao_base`
+   - blocos completos `[base:ef]`, `[base:cr]`, `[base:2g]`, … (hosts eProc, localizadores, URLs de homologação).
+3. **Overrides locais** (`Apply-LocalConfigOverrides` + multibase):
+   - `Apply-LocalMultibaseKeyVaultAliases`: em cada `[base:*]` com `mysql.password`, força `mysql.user` e `mysql.password` locais (ver `nape_local.config.json`).
+   - `Apply-LocalMultibaseEprocApiOverrides`: replica `eproc_api.sigla_usuario` local; se `eproc_api.senha_usuario` no HML for `kv:…` inexistente no `nape-app-kv`, substitui pela senha literal de teste local (evita `cred-usuario-nape` / segredos só do cofre HML).
+4. **Validação:** `Assert-LocalConfigStructure` exige `geral.bases` alinhado ao HML e presença das seções `[base:*]` extras (exceto a legada `1g`, que continua em `[mysql]` / example).
+
+Cabeçalho do INI gerado documenta essa política (comentários no topo do arquivo).
+
+**Regenerar** na versão ativa: `FERRAMENTAS\reaplicar_config_ajustado.ps1` (ou recriação/verificação de versão, que já chama `Ensure-LocalRuntimeConfig`).
+
+### `nape_local.config.json` — novos campos
+
+| Campo | Valor local adotado | Efeito |
+|-------|---------------------|--------|
+| `local_mysql_eproc_user` | `virtual` | MySQL eProc HML nas bases extras (mesmo usuário da 1G legada no example) |
+| `local_mysql_eproc_hml_password` | `kv:mysql-eproc-password` | alias no `nape-app-kv` (segredo `mysql-eproc-nape-hml-password` não existia no cofre local) |
+| `local_sigla_usuario` | `NAPE_PE` | `[eproc_api]` e bases extras (antes `WS-DSDP` no overlay) |
+| `branch` (sync remoto) | `main` | alinhado ao fluxo oficial de novas versões |
+
+Default em código: `Get-LocalSiglaUsuario` → `NAPE_PE`; `Get-LocalMysqlEprocUser` → `virtual`; senha KV → `kv:mysql-eproc-password`.
+
+### Overlay e modelo
+
+- `RECRIACAO/MODELO_LOCAL/nape-api-overlay/config.ini`: `sigla_usuario = NAPE_PE` (referência do overlay quando não há `config.ini.example`).
+
+### Integração Watcher / Supabase (contexto)
+
+- Coletor (`avipe_painel_sync`): persiste `base` em `watcher_pesquisas` (commit `b8041fd`).
+- Painel (`avipe_painel_web`): coluna **Base** na aba Pesquisa (commit `cb7028c`).
+- **Atenção (futuro, Supabase/coletor):** unicidade `(origem_ambiente, pesquisa_chave)` **não** inclui instância eProc; colisão possível se o mesmo processo/CPF/ciclo existir em duas bases com a mesma chave — ver `avipe_painel_sync/MEMORIA_CONSTRUCAO.md` e `avipe_painel_web/MEMORIA_CONSTRUCAO.md`. Risco baixo enquanto as instâncias forem distintas na prática.
