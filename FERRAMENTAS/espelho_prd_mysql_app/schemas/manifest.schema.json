@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "espelho_prd_app_manifest.v1",
+  "type": "object",
+  "required": ["version", "tables"],
+  "properties": {
+    "version": { "const": 1 },
+    "first_full_apply_at": { "type": ["string", "null"] },
+    "last_download_at": { "type": ["string", "null"] },
+    "last_apply_at": { "type": ["string", "null"] },
+    "prd_snapshot_at": { "type": ["string", "null"] },
+    "schema_fingerprint": { "type": ["string", "null"] },
+    "tables": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "max_id": { "type": ["integer", "null"] },
+          "max_iniciada_em": { "type": ["string", "null"] },
+          "row_count_prd": { "type": ["integer", "null"] },
+          "row_count_downloaded": { "type": ["integer", "null"] },
+          "distinct_nuprocesso_downloaded": { "type": ["integer", "null"] }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

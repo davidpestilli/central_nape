@@ -12,6 +12,9 @@ import type {
   FlowLayoutSaveResult,
   HomeContext,
   MonitorData,
+  EspelhoAcao,
+  EspelhoLog,
+  EspelhoState,
 } from "./types";
 
 async function parseJson<T>(response: Response): Promise<T> {
@@ -244,4 +247,42 @@ export async function saveFlowDocumentLayout(
 export function flowDocumentPackageUrl(versionId: string, flowKey: string, asZip = true): string {
   const base = `/api/fluxo/documentos/${encodeURIComponent(versionId)}/${encodeURIComponent(flowKey)}/pacote/`;
   return asZip ? `${base}?format=zip` : base;
+}
+
+async function postEspelho(path: string, body?: Record<string, unknown>): Promise<EspelhoAcao> {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: buildPostHeaders(),
+    body: JSON.stringify(body ?? {}),
+  });
+  return response.json() as Promise<EspelhoAcao>;
+}
+
+export async function fetchEspelhoState(): Promise<EspelhoState> {
+  const response = await fetch("/api/espelho/estado/", { credentials: "same-origin" });
+  return parseJson<EspelhoState>(response);
+}
+
+export async function fetchEspelhoLog(runId: string | null): Promise<EspelhoLog> {
+  const query = runId ? `?run_id=${encodeURIComponent(runId)}` : "";
+  const response = await fetch(`/api/espelho/log/${query}`, { credentials: "same-origin" });
+  return parseJson<EspelhoLog>(response);
+}
+
+export function validarEspelho(): Promise<EspelhoAcao> {
+  return postEspelho("/api/espelho/validar/");
+}
+
+export function baixarEspelho(completo = false): Promise<EspelhoAcao> {
+  return postEspelho("/api/espelho/baixar/", completo ? { full: true } : {});
+}
+
+export function aplicarEspelho(): Promise<EspelhoAcao> {
+  return postEspelho("/api/espelho/aplicar/", { confirm: true });
+}
+
+export async function fetchEspelhoConexoes(): Promise<{ prd: boolean; app: boolean }> {
+  const response = await fetch("/api/espelho/conexoes/", { credentials: "same-origin" });
+  return parseJson(response);
 }

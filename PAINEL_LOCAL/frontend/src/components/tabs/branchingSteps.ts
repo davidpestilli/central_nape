@@ -6,7 +6,7 @@ export const BRANCH_STEPS = [
   { id: "run", label: "Subir/Validar" },
   { id: "review", label: "Revisar diff" },
   { id: "push", label: "Push" },
-  { id: "pr", label: "Pull request" },
+  { id: "pr", label: "Publicacao" },
 ] as const;
 
 export function getBranchActiveStepIndex(flow: BranchFlowState): number {

@@ -26,6 +26,21 @@ O frontend Django antigo foi preservado apenas como legado.
 9. iniciar ou reiniciar o sistema
 10. acompanhar Monitoramento, OTP local e AVIPE Painel pela central React
 
+## Espelho PRD → APP
+
+A aba **Espelho** (`?tab=espelho`) copia dados do MySQL de produção para o MySQL APP local. O PRD só é lido.
+
+1. Conferir VPN e credenciais. O botão **Validar schema** precisa terminar sem bloqueio. Aviso de `avipe_pesquisa_registro_civil` é esperado: essa tabela local não entra no espelho.
+2. Parar o worker (Rotina diária → parar sistema) antes de aplicar.
+3. **Baixar do PRD**. A primeira vez é carga completa. Depois de um apply bem-sucedido, os downloads seguintes são diff de 14 dias.
+4. **Aplicar no APP**. A tela pede confirmação. Antes de trocar os dados, o CLI grava `consultas/data/espelho_prd_app/backups/app_pre_apply_*.sql.gz`.
+5. Os rollups do Watcher rodam sozinhos ao final. Se falharem, a carga permanece e a fase fica `concluido_com_aviso`.
+6. Abrir o Watcher local e conferir Pesquisa e Home.
+
+Se o schema divergir, não baixe. Alinhe o DDL do APP ao PRD e valide de novo.
+
+Para desfazer um apply, restaure o `.sql.gz` do backup no MySQL APP (`10.191.249.20` / `avipebd`). Não rode esse arquivo no PRD.
+
 Quando a Coleta APP do console AVIPE Sync estiver ligada, o coletor le `nape_metrica.log` da **versao ativa** mostrada na Central (`ATIVOS/VERSAO_ATIVA.txt`). A Pesquisa do Watcher em ambiente APP reflete essa versao. Detalhe: `avipe_painel_sync/docs/COLETA_APP_VERSAO_ATIVA.md`.
 
 ## Como a rotina diaria decide

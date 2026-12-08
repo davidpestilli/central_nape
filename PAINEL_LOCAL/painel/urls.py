@@ -2,6 +2,7 @@ from django.urls import path
 
 from .Legado import frontend_views as legacy_frontend_views
 from . import views
+from . import espelho_views
 
 
 app_name = "painel"
@@ -16,6 +17,12 @@ urlpatterns = [
     path("api/avipe/pesquisas/", views.api_avipe_list, name="api_avipe_list"),
     path("api/avipe/pesquisas/detalhe/", views.api_avipe_detail, name="api_avipe_detail"),
     path("api/acao/", views.api_execute_action, name="api_execute_action"),
+    path("api/espelho/estado/", espelho_views.api_espelho_estado, name="api_espelho_estado"),
+    path("api/espelho/log/", espelho_views.api_espelho_log, name="api_espelho_log"),
+    path("api/espelho/validar/", espelho_views.api_espelho_validar, name="api_espelho_validar"),
+    path("api/espelho/baixar/", espelho_views.api_espelho_baixar, name="api_espelho_baixar"),
+    path("api/espelho/conexoes/", espelho_views.api_espelho_conexoes, name="api_espelho_conexoes"),
+    path("api/espelho/aplicar/", espelho_views.api_espelho_aplicar, name="api_espelho_aplicar"),
     path("api/credencial/salvar/", views.api_save_git_credential, name="api_save_git_credential"),
     path("api/credencial/testar/", views.api_test_git_credential, name="api_test_git_credential"),
     path("api/azure/salvar/", views.api_save_azure_credential, name="api_save_azure_credential"),

@@ -27,6 +27,8 @@ Se houve comparacao com a `ajustado` para reaplicar mudancas, isso deve aparecer
 
 O campo `motivo` deve ser coerente com o corpo da mensagem do commit publicado no Azure DevOps. A central monta o commit com assunto `tipo: nome-curto` e corpo igual ao motivo informado no planejamento (atualizado na hora de criar o commit, se voce revisar o texto).
 
+**Workspace vs commit:** sincronizar do `ajustado` altera o disco do workspace da branch; isso **nao** altera o historico Git ate **Criar commit** e **Push**. Exclusoes na raiz (status `D` no diff) so entram no remoto se forem incluidas na selecao e commitadas — o explorador de arquivos local pode estar limpo enquanto o Azure DevOps ainda lista os arquivos antigos.
+
 O **titulo e a descricao do pull request** sao independentes do motivo do planejamento: preencha na etapa 6 da aba Branching (ou registre aqui o texto que foi enviado). Quando pedirem publicacao em `main` e `dev`, anote dois PRs ou indique ambos os destinos.
 
 ## Exemplo

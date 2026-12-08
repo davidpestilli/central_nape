@@ -5,6 +5,7 @@
 !/VERSOES/.gitkeep
 /FERRAMENTAS/runtime/
 /ATIVOS/fluxogramas_mirror.json
+/consultas/data/espelho_prd_app/
 **/__pycache__/
 *.py[cod]
 PAINEL_LOCAL/central_react_*.log

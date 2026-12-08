@@ -18,6 +18,7 @@ from .fluxograma_services import (
     save_flow_layout,
 )
 from .services import (
+    CommandResult,
     build_home_context,
     execute_named_action,
     get_avipe_api_dashboard,
@@ -108,7 +109,14 @@ def api_execute_action(request):
         payload = {}
 
     action = payload.get("action", "")
-    result = execute_named_action(action, payload)
+    try:
+        result = execute_named_action(action, payload)
+    except Exception as exc:
+        result = CommandResult(
+            False,
+            "Erro inesperado na acao",
+            str(exc) or "A central encontrou um erro sem mensagem.",
+        )
     response_payload = {
         "ok": result.ok,
         "title": result.title,

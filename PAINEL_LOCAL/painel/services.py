@@ -31,6 +31,10 @@ FLOW_LAYOUT_FILE = ROOT / "ATIVOS" / "flow_layout_state.json"
 OTP_URL = "http://127.0.0.1:5000/"
 HEALTH_URL = "http://127.0.0.1:5000/health"
 PANEL_URL = "http://127.0.0.1:8787/"
+NAPE_HEALTH_TIMEOUT = 5
+# worker/status e otp/status consultam MySQL (AVIPE); 2s gerava falso negativo com VPN/KV.
+NAPE_STATUS_TIMEOUT = 25
+NAPE_STATUS_RETRIES = 2
 DEFAULT_AVIPE_ROOT = ROOT.parent
 DEFAULT_AVIPE_PANEL_URL = "http://127.0.0.1:8000/"
 DEFAULT_AVIPE_PANEL_HEALTH_URL = "http://127.0.0.1:8000/health/"
@@ -127,9 +131,44 @@ def load_active_info():
     return info
 
 
-def _version_sort_key(version_id):
-    prefix, _, suffix = version_id.partition("_")
-    return prefix, suffix, version_id
+def _parse_version_registration_date(value):
+    value = (value or "").strip().strip("`")
+    if not value:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(value, fmt)
+        except ValueError:
+            continue
+    return None
+
+
+def _version_registration_datetime(metadata):
+    parsed = _parse_version_registration_date(metadata.get("date"))
+    if parsed is not None:
+        return parsed
+    version_id = metadata.get("version_id", "")
+    prefix, _, _ = version_id.partition("_")
+    return _parse_version_registration_date(prefix)
+
+
+def _version_recency_key(metadata):
+    """Mais recente primeiro: data de registro (VERSAO.md), depois mtime da pasta."""
+    version_id = metadata.get("version_id", "")
+    version_dir = ROOT / "VERSOES" / version_id
+    registration = _version_registration_datetime(metadata)
+    registration_ts = registration.timestamp() if registration else 0.0
+    try:
+        folder_mtime = version_dir.stat().st_mtime
+    except OSError:
+        folder_mtime = 0.0
+    version_file = version_dir / "VERSAO.md"
+    if version_file.exists():
+        try:
+            folder_mtime = max(folder_mtime, version_file.stat().st_mtime)
+        except OSError:
+            pass
+    return (registration_ts, folder_mtime, version_id)
 
 
 def _extract_version_metadata(version_id):
@@ -189,7 +228,7 @@ def list_local_versions():
     for entry in versions_root.iterdir():
         if entry.is_dir():
             versions.append(_extract_version_metadata(entry.name))
-    versions.sort(key=lambda item: _version_sort_key(item["version_id"]), reverse=True)
+    versions.sort(key=_version_recency_key, reverse=True)
     return versions
 
 
@@ -265,7 +304,14 @@ def _branch_flow_default_state():
             "push_allowed": False,
         },
         "pushed_at": "",
+        "push_remote_name": "",
+        "push_remote_url": "",
+        "commit_hash": "",
+        "commit_message": "",
+        "committed_at": "",
         "pull_requests": [],
+        "pr_package": {},
+        "dev_homologation_confirmed": False,
     }
 
 
@@ -504,7 +550,16 @@ def _prune_branch_diff_items(items, adjusted_repo: Path, workspace_path: Path):
     return pruned
 
 
-def _filter_paths_for_git_add(workspace_path: Path, path_list):
+def _filter_paths_for_git_add(workspace_path: Path, path_list, selected_items=None):
+    """Caminhos para `git add`. Inclui exclusoes (status D) ainda versionadas em HEAD."""
+    deletion_paths = set()
+    if selected_items:
+        for item in selected_items:
+            if str(item.get("status", "")).upper() == "D":
+                path_value = _normalize_repo_relative_path(item.get("path", ""))
+                if path_value:
+                    deletion_paths.add(path_value)
+
     unique = []
     seen = set()
     for raw in path_list:
@@ -512,9 +567,63 @@ def _filter_paths_for_git_add(workspace_path: Path, path_list):
         if not path_value or path_value in seen:
             continue
         seen.add(path_value)
+        if path_value in deletion_paths:
+            code, _ = _run_command(
+                ["git", "-C", str(workspace_path), "cat-file", "-e", f"HEAD:{path_value}"],
+                cwd=ROOT,
+            )
+            if code == 0:
+                unique.append(path_value)
+            continue
         if (workspace_path / path_value).exists():
             unique.append(path_value)
     return unique
+
+
+def _selected_paths_pending_commit(workspace_path: Path, selected_items):
+    """Arquivos selecionados que ainda nao estao refletidos em HEAD (working tree)."""
+    if not workspace_path.exists() or not selected_items:
+        return []
+
+    pending = []
+    for item in selected_items:
+        path_value = _normalize_repo_relative_path(item.get("path", ""))
+        if not path_value:
+            continue
+        status_code = str(item.get("status", "")).upper()
+        if status_code == "D":
+            code, _ = _run_command(
+                ["git", "-C", str(workspace_path), "cat-file", "-e", f"HEAD:{path_value}"],
+                cwd=ROOT,
+            )
+            if code == 0:
+                pending.append(path_value)
+            continue
+        if not (workspace_path / path_value).exists():
+            continue
+        code, _ = _run_command(
+            ["git", "-C", str(workspace_path), "diff", "--quiet", "HEAD", "--", path_value],
+            cwd=ROOT,
+        )
+        if code != 0:
+            pending.append(path_value)
+    return pending
+
+
+def _workspace_commit_divergence_hint(workspace_path: Path, commit_hash: str, selected_items):
+    if not workspace_path.exists() or not commit_hash:
+        return ""
+    pending = _selected_paths_pending_commit(workspace_path, selected_items)
+    if not pending:
+        return ""
+    preview = ", ".join(pending[:6])
+    if len(pending) > 6:
+        preview = f"{preview}, ... (+{len(pending) - 6})"
+    return (
+        "O disco do workspace pode estar adiantado em relacao ao ultimo commit. "
+        f"O Azure DevOps mostra o commit {commit_hash[:7]}, nao o conteudo local apos sincronizar. "
+        f"Pendente no Git: {preview}."
+    )
 
 
 def _collect_workspace_git_changes(workspace_path: Path):
@@ -579,6 +688,179 @@ def _parse_branch_selected_files(form_data, state):
     if not isinstance(parsed, list):
         return None
     return parsed
+
+
+def update_branch_flow_reason(form_data):
+    """Atualiza o texto de motivo no fluxo ja planejado (corpo do commit / PR)."""
+    state = load_branch_flow_state()
+    status = state.get("status", "")
+    if status not in {"planned", "created", "validated"}:
+        return CommandResult(
+            False,
+            "Nada para atualizar",
+            "Prepare uma branch antes de atualizar o motivo.",
+        )
+    reason = (form_data.get("reason") or "").strip()
+    if not reason:
+        return CommandResult(
+            False,
+            "Motivo vazio",
+            "Digite o motivo da branch antes de salvar.",
+        )
+    state["reason"] = reason
+    save_branch_flow_state(state)
+    return CommandResult(
+        True,
+        "Motivo atualizado",
+        "O motivo foi salvo no fluxo da branch e sera usado no commit.",
+    )
+
+
+def update_branch_flow_short_name(form_data):
+    """Atualiza o nome curto no fluxo ja planejado (nome remoto e titulo do commit)."""
+    state = load_branch_flow_state()
+    status = state.get("status", "")
+    if status not in {"planned", "created", "validated"}:
+        return CommandResult(
+            False,
+            "Nada para atualizar",
+            "Prepare uma branch antes de atualizar o nome curto.",
+        )
+
+    version_id = (state.get("version_id") or "").strip()
+    if not version_id:
+        return CommandResult(False, "Versao ausente", "O fluxo da branch nao possui versao de origem.")
+
+    branch_type = (state.get("branch_type") or "feature").strip()
+    branch_name_raw = (form_data.get("branch_name") or "").strip()
+    try:
+        normalized_type, normalized_name, full_branch_name, folder_name = _build_branch_names(
+            version_id, branch_type, branch_name_raw
+        )
+    except ValueError as exc:
+        return CommandResult(False, "Nome de branch invalido", str(exc))
+
+    previous_full = (state.get("full_branch_name") or "").strip()
+    previous_name = (state.get("branch_name") or "").strip()
+    name_unchanged = full_branch_name == previous_full and previous_name == normalized_name
+    if name_unchanged:
+        return CommandResult(
+            True,
+            "Nome curto inalterado",
+            "O nome curto informado ja esta salvo no fluxo da branch.",
+        )
+
+    state["branch_type"] = normalized_type
+    state["branch_name"] = normalized_name
+    state["full_branch_name"] = full_branch_name
+
+    if status == "planned":
+        paths = _get_version_repo_paths(version_id)
+        workspace_path = paths["branches_root"] / folder_name / "nape-api"
+        state["workspace_path"] = str(workspace_path)
+        state["workspace_path_short"] = str(workspace_path).replace(str(ROOT), "NAPE_LOCAL")
+    elif status in {"created", "validated"}:
+        workspace_path = Path(state.get("workspace_path") or "")
+        if workspace_path.exists():
+            code, output = _run_command(
+                ["git", "-C", str(workspace_path), "branch", "-m", full_branch_name],
+                cwd=ROOT,
+            )
+            if code != 0:
+                return CommandResult(
+                    False,
+                    "Falha ao renomear branch local",
+                    "Nao foi possivel alinhar o nome da branch no workspace Git.",
+                    output or "",
+                )
+
+    save_branch_flow_state(state)
+    detail = (
+        f"O nome curto passou a {normalized_name} e a branch remota sera {full_branch_name}."
+    )
+    if status in {"created", "validated"}:
+        detail += " O workspace Git local foi renomeado para o mesmo nome."
+    return CommandResult(True, "Nome curto atualizado", detail)
+
+
+def update_branch_flow_planning_fields(form_data):
+    """Atualiza motivo e nome curto no fluxo ja planejado."""
+    state = load_branch_flow_state()
+    status = state.get("status", "")
+    if status not in {"planned", "created", "validated"}:
+        return CommandResult(
+            False,
+            "Nada para atualizar",
+            "Prepare uma branch antes de atualizar motivo e nome curto.",
+        )
+
+    reason = (form_data.get("reason") or "").strip()
+    if not reason:
+        return CommandResult(
+            False,
+            "Motivo vazio",
+            "Digite o motivo da branch antes de salvar.",
+        )
+
+    version_id = (state.get("version_id") or "").strip()
+    if not version_id:
+        return CommandResult(False, "Versao ausente", "O fluxo da branch nao possui versao de origem.")
+
+    branch_type = (state.get("branch_type") or "feature").strip()
+    branch_name_raw = (form_data.get("branch_name") or "").strip()
+    try:
+        normalized_type, normalized_name, full_branch_name, folder_name = _build_branch_names(
+            version_id, branch_type, branch_name_raw
+        )
+    except ValueError as exc:
+        return CommandResult(False, "Nome de branch invalido", str(exc))
+
+    reason_unchanged = (state.get("reason") or "").strip() == reason
+    previous_full = (state.get("full_branch_name") or "").strip()
+    previous_name = (state.get("branch_name") or "").strip()
+    name_unchanged = full_branch_name == previous_full and previous_name == normalized_name
+    if reason_unchanged and name_unchanged:
+        return CommandResult(
+            True,
+            "Plano inalterado",
+            "O motivo e o nome curto informados ja estao salvos no fluxo da branch.",
+        )
+
+    state["reason"] = reason
+    renamed_git = False
+    if not name_unchanged:
+        state["branch_type"] = normalized_type
+        state["branch_name"] = normalized_name
+        state["full_branch_name"] = full_branch_name
+
+        if status == "planned":
+            paths = _get_version_repo_paths(version_id)
+            workspace_path = paths["branches_root"] / folder_name / "nape-api"
+            state["workspace_path"] = str(workspace_path)
+            state["workspace_path_short"] = str(workspace_path).replace(str(ROOT), "NAPE_LOCAL")
+        elif status in {"created", "validated"}:
+            workspace_path = Path(state.get("workspace_path") or "")
+            if workspace_path.exists():
+                code, output = _run_command(
+                    ["git", "-C", str(workspace_path), "branch", "-m", full_branch_name],
+                    cwd=ROOT,
+                )
+                if code != 0:
+                    return CommandResult(
+                        False,
+                        "Falha ao renomear branch local",
+                        "Nao foi possivel alinhar o nome da branch no workspace Git.",
+                        output or "",
+                    )
+                renamed_git = True
+
+    save_branch_flow_state(state)
+    parts = ["Motivo e nome curto atualizados no fluxo da branch."]
+    if not name_unchanged:
+        parts.append(f"Branch remota: {full_branch_name}.")
+        if renamed_git:
+            parts.append("O workspace Git local foi renomeado para o mesmo nome.")
+    return CommandResult(True, "Plano atualizado", " ".join(parts))
 
 
 def refresh_branch_flow_diff(form_data):
@@ -739,6 +1021,307 @@ def _capture_runtime_snapshot():
     }
 
 
+_BRANCH_WORKSPACE_REQUIRED = (
+    ("app.py", "Aplicacao web"),
+    ("worker.py", "Worker"),
+    (Path(".venv") / "Scripts" / "python.exe", "Python da virtualenv"),
+    ("config.ini", "Configuracao local"),
+)
+
+_BRANCH_STATIC_BLOCKING_LABELS = frozenset(
+    {
+        "Estrutura do workspace",
+        "Arquivos selecionados no workspace",
+        "INI sem secoes duplicadas",
+        "Sintaxe Python (compileall)",
+        "Higiene Git (diff --check)",
+    }
+)
+
+
+def _branch_selected_repo_paths(state):
+    paths = []
+    seen = set()
+    for item in state.get("selected_files", []) or []:
+        path_value = _normalize_repo_relative_path(item.get("path", ""))
+        if not path_value or path_value in seen:
+            continue
+        seen.add(path_value)
+        paths.append(path_value)
+    return paths
+
+
+def _branch_check_workspace_structure(workspace_path: Path):
+    missing = []
+    for entry, label in _BRANCH_WORKSPACE_REQUIRED:
+        target = workspace_path / entry
+        if not target.exists():
+            missing.append(label)
+    if missing:
+        return {
+            "label": "Estrutura do workspace",
+            "status": "error",
+            "details": "Faltam artefatos obrigatorios: " + ", ".join(missing) + ".",
+        }
+    return {
+        "label": "Estrutura do workspace",
+        "status": "ok",
+        "details": "app.py, worker.py, virtualenv e config.ini presentes.",
+    }
+
+
+def _branch_check_selected_files_present(state, workspace_path: Path):
+    missing = []
+    for item in state.get("selected_files", []) or []:
+        path_value = _normalize_repo_relative_path(item.get("path", ""))
+        if not path_value or str(item.get("status", "")).upper() == "D":
+            continue
+        if not (workspace_path / path_value).exists():
+            missing.append(path_value)
+    if missing:
+        preview = ", ".join(missing[:8])
+        if len(missing) > 8:
+            preview = f"{preview}, ... (+{len(missing) - 8})"
+        return {
+            "label": "Arquivos selecionados no workspace",
+            "status": "error",
+            "details": f"Arquivos marcados para commit ausentes no workspace: {preview}. Sincronize do ajustado.",
+        }
+    return {
+        "label": "Arquivos selecionados no workspace",
+        "status": "ok",
+        "details": "Todos os arquivos selecionados (exceto exclusoes) existem no workspace.",
+    }
+
+
+def _branch_ini_duplicate_sections(content: str):
+    section_names = [match.group(1).strip() for match in re.finditer(r"(?m)^\s*\[(.+?)\]\s*$", content)]
+    duplicates = sorted({name for name in section_names if section_names.count(name) > 1})
+    return duplicates
+
+
+def _branch_check_ini_files(state, workspace_path: Path):
+    targets = []
+    for path_value in _branch_selected_repo_paths(state):
+        lowered = path_value.lower()
+        if lowered.endswith(".ini"):
+            targets.append(path_value)
+    config_ini = workspace_path / "config.ini"
+    if config_ini.exists() and "config.ini" not in targets:
+        targets.insert(0, "config.ini")
+
+    if not targets:
+        return {
+            "label": "INI sem secoes duplicadas",
+            "status": "ok",
+            "details": "Nenhum arquivo .ini na selecao; config.ini local nao foi revisado.",
+        }
+
+    problems = []
+    for path_value in targets:
+        full_path = workspace_path / path_value
+        if not full_path.is_file():
+            continue
+        duplicates = _branch_ini_duplicate_sections(full_path.read_text(encoding="utf-8", errors="replace"))
+        if duplicates:
+            joined = ", ".join(duplicates[:6])
+            suffix = f" (+{len(duplicates) - 6})" if len(duplicates) > 6 else ""
+            problems.append(f"{path_value}: secoes duplicadas [{joined}{suffix}]")
+
+    if problems:
+        return {
+            "label": "INI sem secoes duplicadas",
+            "status": "error",
+            "details": "\n".join(problems),
+        }
+    return {
+        "label": "INI sem secoes duplicadas",
+        "status": "ok",
+        "details": f"{len(targets)} arquivo(s) .ini revisado(s), sem secoes duplicadas.",
+    }
+
+
+def _branch_check_python_compile(state, workspace_path: Path):
+    python_exe = workspace_path / ".venv" / "Scripts" / "python.exe"
+    if not python_exe.exists():
+        return {
+            "label": "Sintaxe Python (compileall)",
+            "status": "error",
+            "details": "Python da virtualenv ausente; nao foi possivel compilar os arquivos .py selecionados.",
+        }
+
+    relative_py = []
+    for path_value in _branch_selected_repo_paths(state):
+        if not path_value.lower().endswith(".py"):
+            continue
+        if (workspace_path / path_value).is_file():
+            relative_py.append(path_value)
+
+    if not relative_py:
+        return {
+            "label": "Sintaxe Python (compileall)",
+            "status": "ok",
+            "details": "Nenhum arquivo .py na selecao para compilar.",
+        }
+
+    code, output = _run_command(
+        [str(python_exe), "-m", "compileall", "-q", *relative_py],
+        cwd=workspace_path,
+        timeout=180,
+    )
+    if code != 0:
+        trimmed = (output or "compileall retornou erro.")[:2000]
+        return {
+            "label": "Sintaxe Python (compileall)",
+            "status": "error",
+            "details": trimmed,
+        }
+    return {
+        "label": "Sintaxe Python (compileall)",
+        "status": "ok",
+        "details": f"{len(relative_py)} arquivo(s) .py compilado(s) sem erro de sintaxe.",
+    }
+
+
+def _branch_check_git_hygiene(workspace_path: Path, state):
+    code, output = _run_command(["git", "-C", str(workspace_path), "diff", "--check"], cwd=ROOT, timeout=60)
+    if code != 0:
+        return {
+            "label": "Higiene Git (diff --check)",
+            "status": "error",
+            "details": (output or "Marcadores de conflito ou espacos problematicos no diff.")[:2000],
+        }
+
+    selected_set = set(_branch_selected_repo_paths(state))
+    extras = []
+    code, status_output = _run_command(
+        ["git", "-C", str(workspace_path), "status", "--porcelain"],
+        cwd=ROOT,
+        timeout=60,
+    )
+    if code == 0:
+        for line in status_output.splitlines():
+            _status_xy, path_value = _parse_git_porcelain_path(line)
+            if not path_value:
+                continue
+            normalized = _normalize_repo_relative_path(path_value)
+            if normalized in selected_set or _is_operational_path(normalized):
+                continue
+            extras.append(normalized)
+
+    details = "Nenhum marcador de conflito ou espaco problematico no working tree."
+    status = "ok"
+    if extras:
+        preview = ", ".join(sorted(set(extras))[:10])
+        if len(extras) > 10:
+            preview = f"{preview}, ... (+{len(extras) - 10})"
+        details = (
+            f"{details}\n"
+            f"Aviso: ha alteracoes fora da selecao funcional ({preview}). "
+            "Elas nao entram no commit seletivo, mas vale revisar antes do push."
+        )
+        status = "warning"
+
+    return {
+        "label": "Higiene Git (diff --check)",
+        "status": status,
+        "details": details,
+    }
+
+
+def _branch_static_validation_checks(state, workspace_path: Path):
+    checks = [
+        _branch_check_workspace_structure(workspace_path),
+        _branch_check_selected_files_present(state, workspace_path),
+        _branch_check_ini_files(state, workspace_path),
+        _branch_check_python_compile(state, workspace_path),
+        _branch_check_git_hygiene(workspace_path, state),
+    ]
+    blocking = all(
+        item["status"] != "error"
+        for item in checks
+        if item["label"] in _BRANCH_STATIC_BLOCKING_LABELS
+    )
+    return checks, blocking
+
+
+def _branch_format_worker_check_details(worker_payload) -> str:
+    if not worker_payload:
+        return "Sem resposta do endpoint /api/worker/status."
+    if isinstance(worker_payload, str):
+        return worker_payload
+    if not isinstance(worker_payload, dict):
+        return json.dumps(worker_payload, ensure_ascii=False)
+    if worker_payload.get("degradado"):
+        erro = worker_payload.get("erro", "servico degradado")
+        alive_hint = ""
+        http_status = worker_payload.get("http_status", "?")
+        return (
+            f"HTTP {http_status}: {erro}\n"
+            "O Flask respondeu, mas o status completo falhou (em geral MySQL AVIPE ou secrets kv:). "
+            "Confira VPN, config.ini e o log em consultas/data/avipe.log."
+        )
+    erro = worker_payload.get("erro")
+    if erro:
+        texto = str(erro)
+        if "timed out" in texto.lower():
+            return (
+                f"{texto}\n"
+                "Esse endpoint consulta o MySQL AVIPE (heartbeat do worker). "
+                "Com VPN ou banco lento, a primeira resposta pode demorar mais que o /health."
+            )
+        return texto
+    status = worker_payload.get("status", "?")
+    online = worker_payload.get("online")
+    executando = worker_payload.get("executando")
+    heartbeat = worker_payload.get("heartbeat_em") or "—"
+    return (
+        f"status={status}; online={online}; executando={executando}; heartbeat={heartbeat}"
+    )
+
+
+def _branch_format_otp_check_details(otp_payload) -> str:
+    if not otp_payload:
+        return "Sem resposta do endpoint /api/otp/status."
+    if isinstance(otp_payload, str):
+        return otp_payload
+    if not isinstance(otp_payload, dict):
+        return json.dumps(otp_payload, ensure_ascii=False)
+    if otp_payload.get("degradado"):
+        erro = otp_payload.get("erro", "servico degradado")
+        http_status = otp_payload.get("http_status", "?")
+        return (
+            f"HTTP {http_status}: {erro}\n"
+            "O endpoint OTP respondeu com erro de servico; a validacao de push exige apenas que o painel responda."
+        )
+    erro = otp_payload.get("erro")
+    if erro:
+        texto = str(erro)
+        if "timed out" in texto.lower():
+            return (
+                f"{texto}\n"
+                "Esse endpoint consulta o banco AVIPE (fila OTP). "
+                "Com VPN ou banco lento, aguarde alguns segundos e valide de novo."
+            )
+        return texto
+    status = otp_payload.get("status", "?")
+    necessario = otp_payload.get("necessario")
+    return f"status={status}; necessario={necessario}"
+
+
+def _branch_workspace_is_active_runtime(workspace_path: Path, active_info: dict, state: dict) -> bool:
+    if active_info.get("TIPO") != "branch":
+        return False
+    active_path = Path(active_info.get("CAMINHO", "")) if active_info.get("CAMINHO") else None
+    if not active_path or not active_path.exists() or not workspace_path.exists():
+        return False
+    try:
+        same_path = active_path.resolve() == workspace_path.resolve()
+    except OSError:
+        same_path = str(active_path) == str(workspace_path)
+    return same_path
+
+
 def _register_branch_commit_state(state, workspace_path, commit_hash, commit_message=None):
     state["commit_hash"] = commit_hash.strip()
     if commit_message:
@@ -776,9 +1359,55 @@ def _sync_branch_commit_from_git(state):
     return _register_branch_commit_state(state, workspace, head)
 
 
+_BRANCH_PUBLICATION_STATE_KEYS = (
+    "pushed_at",
+    "push_remote_name",
+    "push_remote_url",
+    "commit_hash",
+    "commit_message",
+    "committed_at",
+    "pull_requests",
+    "pr_package",
+    "dev_homologation_confirmed",
+)
+
+
+def _merge_branch_publication_state(state):
+    """Rele do disco commit/push/PR gravados enquanto outra acao (ex.: validacao) rodava."""
+    fresh = load_branch_flow_state()
+    for key in _BRANCH_PUBLICATION_STATE_KEYS:
+        if key in fresh:
+            state[key] = fresh[key]
+    return state
+
+
+def _reconcile_branch_push_state(state, *, persist=False):
+    """Preenche pushed_at quando o remoto ja aponta para o mesmo commit da branch."""
+    if state.get("pushed_at"):
+        return state, False
+
+    commit_hash = (state.get("commit_hash") or "").strip().lower()
+    branch_name = (state.get("full_branch_name") or "").strip()
+    if not commit_hash or not branch_name:
+        return state, False
+
+    remote_head, _error = get_remote_head(branch_name)
+    if not remote_head or remote_head.strip().lower() != commit_hash:
+        return state, False
+
+    config = load_config() or {}
+    state["pushed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    state["push_remote_name"] = (state.get("push_remote_name") or "").strip() or "origin"
+    state["push_remote_url"] = (state.get("push_remote_url") or "").strip() or config.get("repo_url", "")
+    if persist:
+        save_branch_flow_state(state)
+    return state, True
+
+
 def get_branch_flow_context():
     state = load_branch_flow_state()
     state = _sync_branch_commit_from_git(state)
+    state, _reconciled = _reconcile_branch_push_state(state, persist=True)
     config = load_config()
     active_info = load_active_info()
     version_options = []
@@ -801,7 +1430,25 @@ def get_branch_flow_context():
     state["push_remote_url"] = config.get("repo_url", "")
     state["default_pr_reviewers"] = list(DEFAULT_PR_REVIEWERS)
     state["pull_requests"] = state.get("pull_requests") or []
+    state = _sync_pr_package_from_integration(state, persist=True)
+    state["dev_homologation_confirmed"] = bool(state.get("dev_homologation_confirmed"))
+    try:
+        _, repo_parts, pat = _resolve_pr_auth_and_repo()
+        if _find_integration_pull_request(state):
+            state = _refresh_pull_requests_remote_status(state, repo_parts, pat, persist=True)
+            if not _find_promotion_pull_request(state):
+                state = _reconcile_remote_promotion_pull_request(state, repo_parts, pat, persist=True)
+    except RuntimeError:
+        pass
+    state["pr_package"] = state.get("pr_package") or {}
+    state["publication"] = _branch_publication_snapshot(state)
     state["running_now"] = bool(state.get("running_now")) and active_info.get("TIPO") == "branch" and active_info.get("CAMINHO") == state.get("workspace_path", "")
+    workspace_path = Path(state.get("workspace_path") or "")
+    state["workspace_commit_hint"] = _workspace_commit_divergence_hint(
+        workspace_path,
+        (state.get("commit_hash") or "").strip(),
+        state.get("selected_files") or [],
+    )
     return state
 
 
@@ -1131,7 +1778,15 @@ def _azdo_lookup_identity_id(organization: str, email: str, pat: str):
         f"https://vssps.dev.azure.com/{quote(organization)}/_apis/identities"
         f"?searchFilter=General&filterValue={quote(email)}&api-version=6.0"
     )
-    payload = _azdo_request(pat, url)
+    try:
+        payload = _azdo_request(pat, url)
+    except RuntimeError as exc:
+        if "HTTP 401" in str(exc):
+            raise RuntimeError(
+                "PAT do Azure DevOps recusado (HTTP 401). Atualize o PAT na aba Configuracao "
+                "(escopos: Code Read & write; para revisores, Identity ou Member Entitlement Read)."
+            ) from exc
+        raise
     normalized_email = email.strip().lower()
     for item in payload.get("value") or []:
         unique_name = (item.get("uniqueName") or "").strip().lower()
@@ -1225,6 +1880,431 @@ def _azdo_create_pull_request(
         "target_branch": target_branch,
         "reused_existing": False,
     }
+
+
+def _azdo_ref_to_branch(ref_name: str) -> str:
+    prefix = "refs/heads/"
+    if ref_name and ref_name.startswith(prefix):
+        return ref_name[len(prefix) :]
+    return ref_name or ""
+
+
+def _azdo_fetch_pull_request(organization: str, project: str, repository: str, pull_request_id: int, pat: str):
+    url = (
+        f"https://dev.azure.com/{quote(organization)}/{quote(project)}/_apis/git/repositories/"
+        f"{quote(repository)}/pullrequests/{int(pull_request_id)}?api-version=7.1"
+    )
+    return _azdo_request(pat, url)
+
+
+def _infer_pull_request_kind(item, feature_branch: str = ""):
+    kind = (item.get("kind") or "").strip().lower()
+    if kind:
+        return kind
+    target = (item.get("target_branch") or "").strip().lower()
+    source = (item.get("source_branch") or "").strip().lower()
+    if target == "main" and source == "dev":
+        return "promotion"
+    if target == "dev":
+        return "integration"
+    if target == "main":
+        return "direct"
+    return "legacy"
+
+
+def _normalize_pull_request_record(item, feature_branch: str = ""):
+    record = dict(item or {})
+    record["source_branch"] = (record.get("source_branch") or feature_branch or "").strip()
+    record["target_branch"] = (record.get("target_branch") or "").strip()
+    record["kind"] = _infer_pull_request_kind(record, feature_branch)
+    status = (record.get("azdo_status") or "").strip().lower()
+    record["azdo_status"] = status or ("active" if record.get("pull_request_id") else "")
+    return record
+
+
+def _pull_request_storage_key(item):
+    normalized = _normalize_pull_request_record(item)
+    return f"{normalized['kind']}:{normalized['target_branch'].lower()}"
+
+
+def _pull_requests_index(state):
+    feature_branch = (state.get("full_branch_name") or "").strip()
+    index = {}
+    for item in state.get("pull_requests") or []:
+        normalized = _normalize_pull_request_record(item, feature_branch)
+        index[_pull_request_storage_key(normalized)] = normalized
+    return index
+
+
+def _find_integration_pull_request(state):
+    index = _pull_requests_index(state)
+    for key in ("integration:dev", "legacy:dev"):
+        if key in index:
+            return index[key]
+    return None
+
+
+def _find_promotion_pull_request(state):
+    index = _pull_requests_index(state)
+    for key in ("promotion:main",):
+        if key in index:
+            return index[key]
+    return None
+
+
+def _format_promotion_pull_request_title(title: str) -> str:
+    """Titulo do PR dev → main; evita duplicar se ja indicar promocao."""
+    title = (title or "").strip()
+    if not title:
+        return title
+    lowered = title.casefold()
+    if "promoção" in lowered or "promocao" in lowered:
+        return title
+    return f"Promoção: {title}"
+
+
+def _sync_pr_package_from_integration(state, persist=False):
+    package = dict(state.get("pr_package") or {})
+    changed = False
+    integration = _find_integration_pull_request(state)
+    if integration:
+        if not (package.get("title") or "").strip() and (integration.get("title") or "").strip():
+            package["title"] = integration.get("title", "").strip()
+            changed = True
+    if changed:
+        state["pr_package"] = package
+        if persist:
+            save_branch_flow_state(state)
+    return state
+
+
+def _reconcile_remote_promotion_pull_request(state, repo_parts, pat, persist=False):
+    if _find_promotion_pull_request(state):
+        return state
+    try:
+        existing = _azdo_find_active_pull_request(
+            repo_parts["organization"],
+            repo_parts["project"],
+            repo_parts["repository"],
+            "dev",
+            "main",
+            pat,
+        )
+    except RuntimeError:
+        return state
+    if not existing:
+        return state
+    pr_id = existing.get("pullRequestId")
+    if not pr_id:
+        return state
+    record = {
+        "kind": "promotion",
+        "source_branch": "dev",
+        "target_branch": "main",
+        "pull_request_id": pr_id,
+        "web_url": _azdo_pull_request_web_url(
+            repo_parts["organization"],
+            repo_parts["project"],
+            repo_parts["repository"],
+            pr_id,
+        ),
+        "title": (existing.get("title") or "").strip(),
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "reused_existing": True,
+        "azdo_status": (existing.get("status") or "active").strip().lower(),
+    }
+    feature_branch = (state.get("full_branch_name") or "").strip()
+    existing_records = {
+        _pull_request_storage_key(_normalize_pull_request_record(item, feature_branch)): item
+        for item in (state.get("pull_requests") or [])
+    }
+    existing_records[_pull_request_storage_key(record)] = record
+    state["pull_requests"] = list(existing_records.values())
+    if persist:
+        save_branch_flow_state(state)
+    return state
+
+
+def _refresh_pull_requests_remote_status(state, repo_parts, pat, persist=False):
+    updated = []
+    for item in state.get("pull_requests") or []:
+        record = dict(item)
+        pr_id = record.get("pull_request_id")
+        if not pr_id:
+            updated.append(record)
+            continue
+        try:
+            remote = _azdo_fetch_pull_request(
+                repo_parts["organization"],
+                repo_parts["project"],
+                repo_parts["repository"],
+                pr_id,
+                pat,
+            )
+            remote_status = (remote.get("status") or "").strip().lower()
+            if remote_status:
+                record["azdo_status"] = remote_status
+            if not record.get("source_branch"):
+                record["source_branch"] = _azdo_ref_to_branch(remote.get("sourceRefName") or "")
+            if not record.get("target_branch"):
+                record["target_branch"] = _azdo_ref_to_branch(remote.get("targetRefName") or "")
+            closed = remote.get("closedDate") or ""
+            if closed and remote_status in {"completed", "abandoned"}:
+                record["completed_at"] = closed[:19].replace("T", " ")
+        except RuntimeError:
+            pass
+        updated.append(record)
+    state["pull_requests"] = updated
+    if persist:
+        save_branch_flow_state(state)
+    return state
+
+
+def _branch_publication_snapshot(state):
+    integration = _find_integration_pull_request(state)
+    promotion = _find_promotion_pull_request(state)
+    feature_branch = (state.get("full_branch_name") or "").strip()
+    integration_status = (integration or {}).get("azdo_status") or ""
+    if integration and not integration_status:
+        integration_status = "active"
+    merge_completed = integration_status == "completed"
+    homologated = bool(state.get("dev_homologation_confirmed"))
+    promotion_status = (promotion or {}).get("azdo_status") or ""
+    can_promote = bool(integration) and merge_completed and homologated and not promotion
+
+    if promotion:
+        stage = "done" if promotion_status == "completed" else "promote"
+    elif integration:
+        stage = "promote" if can_promote else "homologate"
+    else:
+        stage = "integrate"
+
+    return {
+        "stage": stage,
+        "feature_branch": feature_branch,
+        "integration_pr": integration,
+        "promotion_pr": promotion,
+        "integration_merge_completed": merge_completed,
+        "dev_homologation_confirmed": homologated,
+        "can_promote_to_main": can_promote,
+    }
+
+
+def _resolve_pr_auth_and_repo():
+    config = load_config()
+    repo_url = config.get("repo_url", "")
+    repo_parts = _parse_azdo_repo_components(repo_url)
+    if not repo_parts:
+        raise RuntimeError("A URL do repositorio no config nao parece ser um repositorio Git do Azure DevOps.")
+    pat = _git_pat(config)
+    if not pat:
+        raise RuntimeError("Cadastre o PAT do Azure DevOps na aba Configuracao antes de usar pull requests.")
+    return config, repo_parts, pat
+
+
+def _resolve_pr_reviewer_ids(repo_parts, selected_reviewers, pat):
+    reviewer_ids = []
+    missing_reviewers = []
+    for email in selected_reviewers:
+        reviewer_id = _azdo_lookup_identity_id(repo_parts["organization"], email, pat)
+        if reviewer_id:
+            reviewer_ids.append(reviewer_id)
+        else:
+            missing_reviewers.append(email)
+    if missing_reviewers:
+        raise RuntimeError("Nao foi possivel resolver no Azure DevOps: " + ", ".join(missing_reviewers))
+    return reviewer_ids
+
+
+def refresh_branch_pull_requests_status(form_data=None):
+    form_data = form_data or {}
+    state = load_branch_flow_state()
+    if not state.get("pull_requests"):
+        snapshot = _branch_publication_snapshot(state)
+        return CommandResult(
+            True,
+            "Sem pull requests",
+            "Nenhum pull request registrado neste fluxo.",
+            json.dumps(snapshot, ensure_ascii=False, indent=2),
+        )
+    try:
+        _, repo_parts, pat = _resolve_pr_auth_and_repo()
+    except RuntimeError as exc:
+        return CommandResult(False, "Nao foi possivel consultar", str(exc))
+
+    state = _refresh_pull_requests_remote_status(state, repo_parts, pat, persist=False)
+    state = _reconcile_remote_promotion_pull_request(state, repo_parts, pat, persist=False)
+    state = _sync_pr_package_from_integration(state, persist=False)
+    save_branch_flow_state(state)
+    snapshot = _branch_publication_snapshot(state)
+    return CommandResult(
+        True,
+        "Status atualizado",
+        "O status dos pull requests foi atualizado no Azure DevOps.",
+        json.dumps(snapshot, ensure_ascii=False, indent=2),
+    )
+
+
+def update_branch_dev_homologation(form_data=None):
+    form_data = form_data or {}
+    state = load_branch_flow_state()
+    integration = _find_integration_pull_request(state)
+    if not integration:
+        return CommandResult(False, "PR em dev ausente", "Crie o pull request para dev antes de confirmar homologacao.")
+    confirmed = _coerce_pr_target_selected(form_data, "dev_homologation_confirmed")
+    if confirmed:
+        try:
+            _, repo_parts, pat = _resolve_pr_auth_and_repo()
+            state = _refresh_pull_requests_remote_status(state, repo_parts, pat, persist=False)
+            integration = _find_integration_pull_request(state)
+        except RuntimeError:
+            integration = _find_integration_pull_request(state)
+        if (integration or {}).get("azdo_status") != "completed":
+            return CommandResult(
+                False,
+                "Merge pendente",
+                "Conclua o merge do pull request em dev antes de confirmar homologacao.",
+            )
+    state["dev_homologation_confirmed"] = confirmed
+    save_branch_flow_state(state)
+    summary = (
+        "Homologacao em dev confirmada." if confirmed else "Confirmacao de homologacao em dev removida."
+    )
+    return CommandResult(True, "Homologacao registrada", summary)
+
+
+def create_branch_promotion_pull_request(form_data=None):
+    form_data = form_data or {}
+    state = load_branch_flow_state()
+    integration = _find_integration_pull_request(state)
+    if not integration:
+        return CommandResult(
+            False,
+            "Integracao pendente",
+            "Crie e conclua o pull request da feature para dev antes de promover para main.",
+        )
+
+    try:
+        _, repo_parts, pat = _resolve_pr_auth_and_repo()
+    except RuntimeError as exc:
+        return CommandResult(False, "Publicacao bloqueada", str(exc))
+
+    state = _refresh_pull_requests_remote_status(state, repo_parts, pat, persist=False)
+    integration = _find_integration_pull_request(state)
+    if (integration or {}).get("azdo_status") != "completed":
+        return CommandResult(
+            False,
+            "Merge em dev pendente",
+            "Conclua o merge do pull request em dev e atualize o status antes de promover para main.",
+        )
+    if not state.get("dev_homologation_confirmed"):
+        return CommandResult(
+            False,
+            "Homologacao pendente",
+            "Confirme que o pipeline em dev foi homologado antes de abrir o PR para main.",
+        )
+    existing_promotion = _find_promotion_pull_request(state)
+    if existing_promotion:
+        return CommandResult(
+            True,
+            "Promocao ja registrada",
+            f"PR dev → main: {existing_promotion.get('web_url', '')}",
+            json.dumps(existing_promotion, ensure_ascii=False, indent=2),
+        )
+
+    package = state.get("pr_package") or {}
+    integration = _find_integration_pull_request(state)
+    base_title = (package.get("title") or (integration or {}).get("title") or "").strip()
+    raw_form_title = (form_data.get("pr_title") or "").strip()
+    if raw_form_title and base_title and raw_form_title != base_title:
+        title = _format_promotion_pull_request_title(raw_form_title)
+    else:
+        title_source = raw_form_title or base_title
+        title = _format_promotion_pull_request_title(title_source)
+    if not title:
+        return CommandResult(False, "Titulo obrigatorio", "Informe o titulo do pull request de promocao.")
+    description = (form_data.get("pr_description") or package.get("description") or "").strip()
+    selected_reviewers = _parse_pr_reviewers(form_data)
+    if not form_data.get("pr_reviewers") and package.get("reviewers"):
+        selected_reviewers = list(package.get("reviewers") or [])
+
+    try:
+        reviewer_ids = _resolve_pr_reviewer_ids(repo_parts, selected_reviewers, pat)
+    except RuntimeError as exc:
+        return CommandResult(False, "Revisores invalidos", str(exc))
+
+    source_branch = "dev"
+    target_branch = "main"
+    try:
+        result = _azdo_create_pull_request(
+            repo_parts["organization"],
+            repo_parts["project"],
+            repo_parts["repository"],
+            source_branch,
+            target_branch,
+            title,
+            description,
+            reviewer_ids,
+            pat,
+        )
+    except RuntimeError as exc:
+        return CommandResult(False, "Falha ao criar promocao", str(exc))
+
+    record = {
+        "kind": "promotion",
+        "source_branch": source_branch,
+        "target_branch": target_branch,
+        "pull_request_id": result["pull_request_id"],
+        "web_url": result["web_url"],
+        "title": title,
+        "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "reused_existing": bool(result.get("reused_existing")),
+        "azdo_status": "active",
+    }
+
+    existing_records = {
+        _pull_request_storage_key(_normalize_pull_request_record(item, state.get("full_branch_name", ""))): item
+        for item in (state.get("pull_requests") or [])
+    }
+    existing_records[_pull_request_storage_key(record)] = record
+    state["pull_requests"] = list(existing_records.values())
+    state["pr_package"] = {
+        "title": title,
+        "description": description,
+        "reviewers": selected_reviewers,
+    }
+    save_branch_flow_state(state)
+
+    label = "PR reutilizado" if record.get("reused_existing") else "PR criado"
+    summary = f"{label} dev → main: {record['web_url']}"
+    return CommandResult(
+        True,
+        "Promocao registrada",
+        summary,
+        json.dumps(record, ensure_ascii=False, indent=2),
+    )
+
+
+def _parse_pr_reviewers(form_data):
+    """Lista de e-mails a enviar ao Azure; default sao os tres revisores padrao."""
+    raw = form_data.get("pr_reviewers")
+    if raw is None or raw == "":
+        return list(DEFAULT_PR_REVIEWERS)
+    if isinstance(raw, list):
+        emails = raw
+    else:
+        try:
+            emails = json.loads(str(raw))
+        except json.JSONDecodeError:
+            return list(DEFAULT_PR_REVIEWERS)
+    if not isinstance(emails, list):
+        return list(DEFAULT_PR_REVIEWERS)
+    normalized = []
+    for item in emails:
+        email = str(item or "").strip()
+        if email:
+            normalized.append(email)
+    return normalized
 
 
 def _coerce_pr_target_selected(form_data, key: str) -> bool:
@@ -1572,9 +2652,37 @@ def build_robot_rules(runtime_config):
     }
 
 
+def _nape_http_json(url: str, timeout: float, retries: int = 0):
+    last_error = ""
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8", errors="replace"))
+                return True, payload
+        except urllib.error.HTTPError as exc:
+            try:
+                body = exc.read().decode("utf-8", errors="replace")
+                payload = json.loads(body) if body.strip() else {"erro": exc.reason}
+            except Exception:
+                payload = {"erro": str(exc)}
+            if exc.code in {502, 503} and isinstance(payload, dict):
+                payload = {
+                    **payload,
+                    "degradado": True,
+                    "http_status": exc.code,
+                }
+                return True, payload
+            return False, payload
+        except Exception as exc:
+            last_error = str(exc)
+            if attempt < retries:
+                time.sleep(1)
+    return False, {"erro": last_error or "falha de rede"}
+
+
 def get_health():
     try:
-        with urllib.request.urlopen(HEALTH_URL, timeout=2) as response:
+        with urllib.request.urlopen(HEALTH_URL, timeout=NAPE_HEALTH_TIMEOUT) as response:
             payload = response.read().decode("utf-8", errors="replace")
             return True, payload
     except urllib.error.URLError as exc:
@@ -1582,21 +2690,54 @@ def get_health():
 
 
 def get_worker_status():
-    try:
-        with urllib.request.urlopen(f"{OTP_URL}api/worker/status", timeout=2) as response:
-            payload = json.loads(response.read().decode("utf-8", errors="replace"))
-            return True, payload
-    except Exception as exc:
-        return False, {"erro": str(exc)}
+    return _nape_http_json(
+        f"{OTP_URL}api/worker/status",
+        timeout=NAPE_STATUS_TIMEOUT,
+        retries=NAPE_STATUS_RETRIES,
+    )
 
 
 def get_otp_status():
+    return _nape_http_json(
+        f"{OTP_URL}api/otp/status",
+        timeout=NAPE_STATUS_TIMEOUT,
+        retries=NAPE_STATUS_RETRIES,
+    )
+
+
+def _nape_worker_process_alive(repo_path: Path | None) -> bool:
+    if not repo_path:
+        return False
+    pid_file = repo_path / "consultas" / "data" / "runtime" / "worker.pid"
+    if not pid_file.is_file():
+        return False
     try:
-        with urllib.request.urlopen(f"{OTP_URL}api/otp/status", timeout=3) as response:
-            payload = json.loads(response.read().decode("utf-8", errors="replace"))
-            return True, payload
-    except Exception as exc:
-        return False, {"erro": str(exc)}
+        first_line = pid_file.read_text(encoding="ascii", errors="replace").strip().splitlines()[0].strip()
+        pid = int(first_line)
+    except (ValueError, OSError, IndexError):
+        return False
+    return _panel_pid_is_alive(pid)
+
+
+def _nape_mysql_avipe_tcp_reachable() -> tuple[bool, str]:
+    config = load_config()
+    host = str(config.get("local_mysql_avipe_host") or "10.191.249.20").strip()
+    port_raw = str(config.get("local_mysql_avipe_port") or "3306").strip()
+    try:
+        port = int(port_raw)
+    except ValueError:
+        return False, f"Porta invalida em nape_local.config.json: {port_raw!r}"
+    if not host or port <= 0:
+        return False, "Host ou porta do MySQL AVIPE nao configurados."
+
+    import socket
+
+    try:
+        with socket.create_connection((host, port), timeout=4):
+            pass
+        return True, f"Conexao TCP aberta em {host}:{port}."
+    except OSError as exc:
+        return False, f"Sem conexao TCP com {host}:{port} ({exc}). Worker/OTP no painel dependem desse banco."
 
 
 def _classify_metric_line(raw_line: str) -> str:
@@ -1966,24 +3107,40 @@ def start_avipe_panel():
 
 
 def stop_listener_on_port(port: int):
+    ps_script = f"""
+$port = {port}
+$processIds = @()
+$connections = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
+if ($connections) {{
+    $processIds += @($connections | Select-Object -ExpandProperty OwningProcess -Unique)
+}}
+if (-not $processIds.Count) {{
+    $matches = netstat -ano | Select-String ":$port\\s" | Select-String 'LISTENING'
+    foreach ($line in $matches) {{
+        $parts = @($line -split '\\s+' | Where-Object {{ $_ }})
+        if ($parts.Count -ge 1) {{
+            $candidate = 0
+            if ([int]::TryParse($parts[-1], [ref]$candidate) -and $candidate -gt 0) {{
+                $processIds += $candidate
+            }}
+        }}
+    }}
+}}
+if (-not $processIds.Count) {{ exit 3 }}
+$processIds = $processIds | Select-Object -Unique
+foreach ($procId in $processIds) {{
+    taskkill /PID $procId /T /F 2>$null | Out-Null
+    Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+}}
+Start-Sleep -Seconds 1
+""".strip()
     code, output = _run_command(
-        [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            (
-                f"$connections = Get-NetTCPConnection -State Listen -LocalPort {port} -ErrorAction SilentlyContinue; "
-                "if (-not $connections) { exit 3 }; "
-                "$processIds = $connections | Select-Object -ExpandProperty OwningProcess -Unique; "
-                "foreach ($procId in $processIds) { Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue }; "
-                "Start-Sleep -Seconds 1"
-            ),
-        ],
+        ["powershell", "-NoProfile", "-Command", ps_script],
         cwd=ROOT,
     )
     if code == 3:
         return False, ""
-    return code == 0, output
+    return True, output
 
 
 def stop_avipe_panel():
@@ -2043,6 +3200,166 @@ def _stop_system_at_path(active_path: Path):
         "O ambiente anterior foi encerrado." if completed.returncode == 0 else "Nao foi possivel encerrar o ambiente anterior.",
         output.strip(),
     )
+
+
+def _panel_pid_is_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        access = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
+        handle = kernel32.OpenProcess(access, False, pid)
+        if not handle:
+            return False
+        kernel32.CloseHandle(handle)
+        return True
+    try:
+        os.kill(pid, 0)
+    except (OSError, ProcessLookupError, SystemError, ValueError):
+        return False
+    return True
+
+
+def _find_runtime_roots_with_live_panel() -> list[Path]:
+    """Localiza pastas nape-api cujo panel.pid aponta para processo ainda vivo."""
+    versions_root = ROOT / "VERSOES"
+    if not versions_root.exists():
+        return []
+
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for pid_file in versions_root.rglob("panel.pid"):
+        if pid_file.parent.name != "runtime":
+            continue
+        repo_root = pid_file.parent.parent.parent.parent
+        try:
+            pid_text = pid_file.read_text(encoding="utf-8", errors="replace").strip().split()[0]
+            panel_pid = int(pid_text)
+        except (OSError, ValueError, IndexError):
+            continue
+        if not _panel_pid_is_alive(panel_pid):
+            continue
+        key = str(repo_root.resolve()).lower() if repo_root.exists() else str(repo_root).lower()
+        if key in seen:
+            continue
+        if not (repo_root / "parar_nape_local.ps1").exists():
+            continue
+        seen.add(key)
+        roots.append(repo_root)
+    return roots
+
+
+def _collect_runtime_stop_paths(primary_path: Path | None = None) -> list[Path]:
+    """Pastas nape-api onde o parar_nape_local.ps1 deve rodar (ativa, branch, etc.)."""
+    paths: list[Path] = []
+    seen: set[str] = set()
+
+    def add(path_value: str | Path | None) -> None:
+        if not path_value:
+            return
+        path = Path(path_value)
+        key = str(path.resolve()).lower() if path.exists() else str(path).lower()
+        if key in seen:
+            return
+        stop_script = path / "parar_nape_local.ps1"
+        if not stop_script.exists():
+            return
+        seen.add(key)
+        paths.append(path)
+
+    if primary_path:
+        add(primary_path)
+
+    state = load_branch_flow_state()
+    add(state.get("workspace_path"))
+    previous_active = state.get("previous_active_info") or {}
+    add(previous_active.get("CAMINHO"))
+
+    active_info = load_active_info()
+    if active_info.get("TIPO") == "branch":
+        add(active_info.get("CAMINHO"))
+
+    for repo_root in _find_runtime_roots_with_live_panel():
+        add(repo_root)
+
+    return paths
+
+
+def stop_active_system(primary_path: Path | None = None):
+    """Encerra o nape-api local: scripts parar_nape_local + fallback na porta 5000."""
+    outputs: list[str] = []
+    script_ran = False
+    for repo_path in _collect_runtime_stop_paths(primary_path):
+        result = _stop_system_at_path(repo_path)
+        script_ran = True
+        if result.output:
+            outputs.append(f"--- {repo_path} ---\n{result.output}")
+
+    if not script_ran:
+        if primary_path and (primary_path / "parar_nape_local.ps1").exists():
+            result = _stop_system_at_path(primary_path)
+            script_ran = True
+            if result.output:
+                outputs.append(result.output)
+        else:
+            return CommandResult(
+                False,
+                "Arquivo ausente",
+                "Nao foi encontrado parar_nape_local.ps1 na versao ativa nem no workspace da branch.",
+            )
+
+    health_ok, _ = get_health()
+    if health_ok:
+        stopped_port, port_output = stop_listener_on_port(5000)
+        if port_output:
+            outputs.append(port_output)
+        if stopped_port:
+            outputs.append("Processo que escutava na porta 5000 foi encerrado (fallback).")
+
+    deadline = time.time() + 8
+    while time.time() < deadline:
+        health_ok, _ = get_health()
+        if not health_ok:
+            break
+        time.sleep(1)
+
+    state = load_branch_flow_state()
+    state_changed = False
+    if state.get("running_now"):
+        state["running_now"] = False
+        state_changed = True
+
+    active_info = load_active_info()
+    if active_info.get("TIPO") == "branch":
+        previous = state.get("previous_active_info") or {}
+        if _restore_previous_active_info(previous):
+            outputs.append(
+                "VERSAO_ATIVA voltou a apontar para o ambiente anterior da branch, sem religar o sistema."
+            )
+        state_changed = True
+
+    if state_changed:
+        save_branch_flow_state(state)
+
+    combined_output = "\n\n".join(part for part in outputs if part).strip()
+    if health_ok:
+        return CommandResult(
+            False,
+            "Sistema ainda responde",
+            "A central executou a parada, mas o painel em http://127.0.0.1:5000/health ainda responde. "
+            "Pode haver outro processo fora do NAPE_LOCAL ocupando a porta 5000.",
+            combined_output,
+        )
+
+    detail = "O nape-api local foi encerrado e o teste /health parou de responder."
+    if len(_collect_runtime_stop_paths(primary_path)) > 1:
+        detail = (
+            "A central parou a versao ativa e o workspace da branch (quando existente) "
+            "e confirmou que /health deixou de responder."
+        )
+    return CommandResult(True, "Sistema parado", detail, combined_output)
 
 
 def start_active_system(active_path: Path):
@@ -2716,14 +4033,35 @@ def stop_branch_workspace():
     return CommandResult(True, "Branch parada", "A branch local foi encerrada. A central voltou a apontar para o ambiente anterior.", json.dumps(state.get("previous_active_info", {}), ensure_ascii=False, indent=2))
 
 
-def validate_branch_workspace():
+def validate_branch_workspace(form_data=None):
+    form_data = form_data or {}
     state = load_branch_flow_state()
     if state.get("status") not in {"created", "validated"}:
         return CommandResult(False, "Workspace nao pronto", "Crie primeiro a branch local antes de iniciar a validacao.")
 
+    parsed_selection = _parse_branch_selected_files(form_data, state)
+    if parsed_selection is None:
+        return CommandResult(
+            False,
+            "Selecao invalida",
+            "A lista de arquivos selecionados nao pode ser lida.",
+        )
+    if (form_data.get("selected_files") or "").strip():
+        merged_by_path = {item["path"]: item for item in state.get("candidate_files", [])}
+        selected_items = []
+        for item in parsed_selection:
+            path_value = item.get("path", "")
+            if path_value:
+                selected_items.append(merged_by_path.get(path_value, item))
+        state["selected_files"] = selected_items
+        save_branch_flow_state(state)
+
     workspace_path = Path(state["workspace_path"])
     if not workspace_path.exists():
         return CommandResult(False, "Workspace ausente", "A pasta local da branch nao foi encontrada.")
+
+    static_checks, static_ok = _branch_static_validation_checks(state, workspace_path)
+    checks = list(static_checks)
 
     active_info = load_active_info()
     active_path = Path(active_info.get("CAMINHO", "")) if active_info.get("CAMINHO") else None
@@ -2731,55 +4069,114 @@ def validate_branch_workspace():
     baseline_snapshot = None
     baseline_source = ""
     restarted_original = False
-
-    current_snapshot = _capture_runtime_snapshot()
     was_branch_running = bool(state.get("running_now")) and active_info.get("TIPO") == "branch"
+    branch_already_active = _branch_workspace_is_active_runtime(workspace_path, active_info, state)
 
-    if current_snapshot["health_ok"] and active_path:
-        _stop_system_at_path(active_path)
-        time.sleep(2)
-
-    baseline_path = Path(state.get("baseline_path", ""))
-    baseline_result = None
-    if baseline_path.exists():
-        baseline_result = start_active_system(baseline_path)
-        if baseline_result.ok:
+    if branch_already_active:
+        start_result = CommandResult(
+            True,
+            "Branch ja ativa",
+            "A branch ja estava em execucao. Health, worker e OTP foram lidos sem reiniciar o ambiente.",
+        )
+        branch_snapshot = _capture_runtime_snapshot()
+    else:
+        current_snapshot = _capture_runtime_snapshot()
+        if current_snapshot["health_ok"] and active_path and active_path.exists():
+            _stop_system_at_path(active_path)
             time.sleep(2)
-            baseline_snapshot = _capture_runtime_snapshot()
-            baseline_source = f"versao ajustada de origem ({state.get('baseline_version_id', state['version_id'])})"
-            _stop_system_at_path(baseline_path)
-            time.sleep(2)
 
-    start_result = start_active_system(workspace_path)
-    branch_snapshot = _capture_runtime_snapshot()
-    _stop_system_at_path(workspace_path)
+        baseline_path = Path(state.get("baseline_path", ""))
+        if baseline_path.exists():
+            baseline_result = start_active_system(baseline_path)
+            if baseline_result.ok:
+                time.sleep(2)
+                baseline_snapshot = _capture_runtime_snapshot()
+                baseline_source = f"versao ajustada de origem ({state.get('baseline_version_id', state['version_id'])})"
+                _stop_system_at_path(baseline_path)
+                time.sleep(2)
 
-    if active_path and active_path.exists() and active_version_id:
-        restart_result = start_active_system(active_path)
-        restarted_original = restart_result.ok
-        if was_branch_running:
-            _set_active_branch_workspace(state)
+        start_result = start_active_system(workspace_path)
+        branch_snapshot = _capture_runtime_snapshot()
+        _stop_system_at_path(workspace_path)
 
-    checks = []
+        if active_path and active_path.exists() and active_version_id:
+            restart_result = start_active_system(active_path)
+            restarted_original = restart_result.ok
+            if was_branch_running and restarted_original:
+                _set_active_branch_workspace(state)
+
+    if branch_already_active:
+        checks.append(
+            {
+                "label": "Validacao runtime",
+                "status": "ok",
+                "details": "A branch ja estava ativa na central; nao foi necessario derrubar e subir de novo.",
+            }
+        )
+
+    def _runtime_status(ok: bool, payload: dict | None = None) -> str:
+        if not ok:
+            return "error"
+        if isinstance(payload, dict) and (payload.get("degradado") or payload.get("erro")):
+            return "warning"
+        return "ok"
+
+    worker_payload = branch_snapshot.get("worker_payload") if isinstance(branch_snapshot.get("worker_payload"), dict) else {}
+    otp_payload = branch_snapshot.get("otp_payload") if isinstance(branch_snapshot.get("otp_payload"), dict) else {}
+    worker_details = _branch_format_worker_check_details(worker_payload)
+    otp_details = _branch_format_otp_check_details(otp_payload)
+
+    if branch_already_active:
+        runtime_repo_path = workspace_path
+    elif active_path and active_path.exists():
+        runtime_repo_path = active_path
+    else:
+        runtime_repo_path = workspace_path
+
+    worker_process_alive = _nape_worker_process_alive(runtime_repo_path)
+
     checks.append(
         {
             "label": "Aplicacao responde",
             "status": "ok" if branch_snapshot["health_ok"] else "error",
-            "details": branch_snapshot["health_payload"],
+            "details": branch_snapshot["health_payload"] or "Sem resposta do endpoint /health.",
         }
     )
     checks.append(
         {
             "label": "Worker responde",
-            "status": "ok" if branch_snapshot["worker_ok"] else "error",
-            "details": json.dumps(branch_snapshot["worker_payload"], ensure_ascii=False),
+            "status": _runtime_status(branch_snapshot["worker_ok"], worker_payload),
+            "details": worker_details,
         }
     )
     checks.append(
         {
             "label": "OTP responde",
-            "status": "ok" if branch_snapshot["otp_ok"] else "error",
-            "details": json.dumps(branch_snapshot["otp_payload"], ensure_ascii=False),
+            "status": _runtime_status(branch_snapshot["otp_ok"], otp_payload),
+            "details": otp_details,
+        }
+    )
+    checks.append(
+        {
+            "label": "Processo worker.py",
+            "status": "ok" if worker_process_alive else "warning",
+            "details": (
+                "Processo worker.py ativo (worker.pid)."
+                if worker_process_alive
+                else (
+                    "Nenhum worker.py ativo neste caminho. "
+                    "Use Subir branch ou execute iniciar_nape_local.ps1 na pasta do nape-api."
+                )
+            ),
+        }
+    )
+
+    mysql_tcp_ok, mysql_tcp_details = _nape_mysql_avipe_tcp_reachable()
+    checks.append(
+        {
+            "label": "MySQL AVIPE (TCP)",
+            "status": "ok" if mysql_tcp_ok else "warning",
+            "details": mysql_tcp_details,
         }
     )
 
@@ -2796,12 +4193,20 @@ def validate_branch_workspace():
                 ),
             }
         )
+    elif branch_already_active:
+        checks.append(
+            {
+                "label": "Equivalencia com o ajustado",
+                "status": "warning",
+                "details": "Baseline omitido para nao interromper a branch que ja estava em execucao.",
+            }
+        )
     else:
         checks.append(
             {
                 "label": "Equivalencia com o ajustado",
                 "status": "warning",
-                "details": "Nao foi possivel iniciar a versao ajustada de origem para capturar o baseline. A validacao ficou baseada nos checks minimos.",
+                "details": "Nao foi possivel iniciar a versao ajustada de origem para capturar o baseline.",
             }
         )
 
@@ -2814,11 +4219,21 @@ def validate_branch_workspace():
             }
         )
 
-    push_allowed = start_result.ok and branch_snapshot["health_ok"] and branch_snapshot["worker_ok"] and branch_snapshot["otp_ok"]
+    runtime_ok = (
+        start_result.ok
+        and branch_snapshot["health_ok"]
+        and branch_snapshot["worker_ok"]
+        and branch_snapshot["otp_ok"]
+    )
+    push_allowed = static_ok and runtime_ok
     summary = (
-        "A branch local passou na validacao basica e pode seguir para push."
+        "A branch local passou na validacao estatica e de runtime e pode seguir para push."
         if push_allowed
-        else "A branch local nao passou na validacao basica. O push deve permanecer bloqueado."
+        else (
+            "A branch local falhou em checks estaticos (estrutura, sintaxe ou Git). O push permanece bloqueado."
+            if not static_ok
+            else "A branch local nao passou na validacao de runtime. O push deve permanecer bloqueado."
+        )
     )
     state["status"] = "validated" if push_allowed else "created"
     state["validation"] = {
@@ -2828,6 +4243,7 @@ def validate_branch_workspace():
         "checks": checks,
         "push_allowed": push_allowed,
     }
+    state = _merge_branch_publication_state(state)
     save_branch_flow_state(state)
 
     output_payload = {
@@ -2894,6 +4310,7 @@ def push_branch_workspace():
 def create_branch_pull_requests(form_data=None):
     form_data = form_data or {}
     state = load_branch_flow_state()
+    state, _reconciled = _reconcile_branch_push_state(state, persist=True)
     if not state.get("pushed_at"):
         return CommandResult(False, "Push pendente", "Envie a branch ao Azure DevOps antes de abrir pull request.")
     if not state.get("full_branch_name"):
@@ -2904,61 +4321,56 @@ def create_branch_pull_requests(form_data=None):
         return CommandResult(False, "Titulo obrigatorio", "Informe o titulo do pull request antes de criar.")
 
     description = (form_data.get("pr_description") or "").strip()
+    advanced_mode = _coerce_pr_target_selected(form_data, "pr_advanced_mode")
     target_main = _coerce_pr_target_selected(form_data, "pr_target_main")
     target_dev = _coerce_pr_target_selected(form_data, "pr_target_dev")
     target_branches = []
-    if target_main:
-        target_branches.append("main")
-    if target_dev:
-        target_branches.append("dev")
-    if not target_branches:
-        return CommandResult(
-            False,
-            "Destino nao selecionado",
-            "Marque pelo menos uma branch alvo: main, dev ou as duas.",
-        )
+    if advanced_mode:
+        if target_main:
+            target_branches.append("main")
+        if target_dev:
+            target_branches.append("dev")
+        if not target_branches:
+            return CommandResult(
+                False,
+                "Destino nao selecionado",
+                "No modo avancado, marque main, dev ou as duas.",
+            )
+    else:
+        if _find_integration_pull_request(state):
+            return CommandResult(
+                False,
+                "Integracao ja registrada",
+                "Ja existe pull request da feature para dev neste fluxo.",
+            )
+        target_branches = ["dev"]
 
-    config = load_config()
-    repo_url = config.get("repo_url", "")
-    repo_parts = _parse_azdo_repo_components(repo_url)
-    if not repo_parts:
-        return CommandResult(
-            False,
-            "Repositorio invalido",
-            "A URL do repositorio no config.ini nao parece ser um repositorio Git do Azure DevOps.",
-        )
+    try:
+        _, repo_parts, pat = _resolve_pr_auth_and_repo()
+    except RuntimeError as exc:
+        return CommandResult(False, "Publicacao bloqueada", str(exc))
 
-    pat = _git_pat(config)
-    if not pat:
-        return CommandResult(
-            False,
-            "Credencial ausente",
-            "Cadastre o PAT do Azure DevOps na aba Configuracao antes de criar pull request.",
-        )
-
-    reviewer_ids = []
-    missing_reviewers = []
-    for email in DEFAULT_PR_REVIEWERS:
-        reviewer_id = _azdo_lookup_identity_id(repo_parts["organization"], email, pat)
-        if reviewer_id:
-            reviewer_ids.append(reviewer_id)
-        else:
-            missing_reviewers.append(email)
-    if missing_reviewers:
-        return CommandResult(
-            False,
-            "Revisor nao encontrado",
-            "Nao foi possivel resolver no Azure DevOps: " + ", ".join(missing_reviewers),
-        )
+    selected_reviewers = _parse_pr_reviewers(form_data)
+    try:
+        reviewer_ids = _resolve_pr_reviewer_ids(repo_parts, selected_reviewers, pat)
+    except RuntimeError as exc:
+        return CommandResult(False, "Revisores invalidos", str(exc))
 
     source_branch = state["full_branch_name"]
     created_items = []
     errors = []
     existing_records = {
-        (item.get("target_branch") or "").lower(): item for item in (state.get("pull_requests") or [])
+        _pull_request_storage_key(_normalize_pull_request_record(item, source_branch)): item
+        for item in (state.get("pull_requests") or [])
     }
 
     for target_branch in target_branches:
+        if target_branch == "dev":
+            kind = "integration"
+        elif target_branch == "main" and advanced_mode:
+            kind = "direct"
+        else:
+            kind = "legacy"
         try:
             result = _azdo_create_pull_request(
                 repo_parts["organization"],
@@ -2972,19 +4384,29 @@ def create_branch_pull_requests(form_data=None):
                 pat,
             )
             record = {
+                "kind": kind,
+                "source_branch": source_branch,
                 "target_branch": target_branch,
                 "pull_request_id": result["pull_request_id"],
                 "web_url": result["web_url"],
                 "title": title,
                 "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "reused_existing": bool(result.get("reused_existing")),
+                "azdo_status": "active",
             }
             created_items.append(record)
-            existing_records[target_branch.lower()] = record
+            existing_records[_pull_request_storage_key(record)] = record
         except RuntimeError as exc:
             errors.append(f"{target_branch}: {exc}")
 
     state["pull_requests"] = list(existing_records.values())
+    state["pr_package"] = {
+        "title": title,
+        "description": description,
+        "reviewers": selected_reviewers,
+    }
+    if not advanced_mode:
+        state["dev_homologation_confirmed"] = False
     save_branch_flow_state(state)
 
     if not created_items and errors:
@@ -3007,7 +4429,7 @@ def create_branch_pull_requests(form_data=None):
         "created": created_items,
         "errors": errors,
         "source_branch": source_branch,
-        "reviewers": list(DEFAULT_PR_REVIEWERS),
+        "reviewers": selected_reviewers,
     }
     ok = bool(created_items) and not errors
     return CommandResult(
@@ -3042,27 +4464,29 @@ def commit_branch_workspace(form_data=None):
                 selected_items.append(merged_by_path.get(path_value, item))
         state["selected_files"] = selected_items
         save_branch_flow_state(state)
-    selected_files = [item.get("path") for item in state.get("selected_files", []) if item.get("path")]
-    selected_files = _filter_paths_for_git_add(workspace_path, selected_files)
+    selected_items = state.get("selected_files", []) or []
+    selected_files = [item.get("path") for item in selected_items if item.get("path")]
+    selected_files = _filter_paths_for_git_add(workspace_path, selected_files, selected_items)
     if not selected_files:
         return CommandResult(
             False,
             "Nenhum arquivo selecionado",
-            "Nenhum dos arquivos marcados existe no workspace. Atualize o diff e sincronize do ajustado, se necessario.",
+            "Nenhum dos arquivos marcados pôde ser preparado para o Git. Atualize o diff e sincronize do ajustado, se necessario.",
         )
 
     base_commit = (state.get("base_commit") or "").strip()
     code, existing_head = _run_command(["git", "-C", str(workspace_path), "rev-parse", "HEAD"], cwd=ROOT)
-    if code == 0:
-        existing_head = existing_head.strip()
-        if existing_head and existing_head != base_commit:
-            _register_branch_commit_state(state, workspace_path, existing_head)
-            return CommandResult(
-                True,
-                "Commit registrado",
-                f"Commit {existing_head[:7]} ja existia no workspace e foi registrado para push.",
-                existing_head,
-            )
+    existing_head = existing_head.strip() if code == 0 else ""
+    pending_commit = _selected_paths_pending_commit(workspace_path, selected_items)
+    amend_existing = bool(existing_head and existing_head != base_commit)
+    if amend_existing and not pending_commit:
+        _register_branch_commit_state(state, workspace_path, existing_head)
+        return CommandResult(
+            True,
+            "Commit registrado",
+            f"Commit {existing_head[:7]} ja reflete a selecao atual; nada novo para gravar.",
+            existing_head,
+        )
 
     code, _ = _run_command(["git", "-C", str(workspace_path), "reset"], cwd=ROOT)
     if code != 0:
@@ -3073,10 +4497,10 @@ def commit_branch_workspace(form_data=None):
         return CommandResult(False, "Falha ao selecionar arquivos", output)
 
     message, commit_message_args = _build_branch_commit_message(state)
-    code, output = _run_command(
-        ["git", "-C", str(workspace_path), "commit", *commit_message_args],
-        cwd=ROOT,
-    )
+    commit_cmd = ["git", "-C", str(workspace_path), "commit", *commit_message_args]
+    if amend_existing and pending_commit:
+        commit_cmd.extend(["--amend", "--no-edit"])
+    code, output = _run_command(commit_cmd, cwd=ROOT)
     if code != 0:
         return CommandResult(False, "Falha ao criar commit", output)
 
@@ -3084,8 +4508,14 @@ def commit_branch_workspace(form_data=None):
     if code != 0:
         return CommandResult(False, "Commit sem identificacao", output)
 
+    action = "atualizado" if amend_existing and pending_commit else "criado"
     _register_branch_commit_state(state, workspace_path, commit_hash.strip(), message)
-    return CommandResult(True, "Commit criado", f"Commit {commit_hash.strip()[:7]} criado somente com os arquivos selecionados.", output)
+    return CommandResult(
+        True,
+        "Commit criado",
+        f"Commit {commit_hash.strip()[:7]} {action} somente com os arquivos selecionados.",
+        output,
+    )
 
 
 def execute_named_action(action, form_data=None):
@@ -3131,19 +4561,23 @@ def execute_named_action(action, form_data=None):
         "ativar_versao_local": run_activate_local_version,
         "salvar_branch_trabalho": run_save_work_branch,
         "preparar_branch_local": lambda: plan_branch_flow(form_data),
+        "atualizar_motivo_branch_local": lambda: update_branch_flow_planning_fields(form_data),
         "atualizar_diff_branch_local": lambda: refresh_branch_flow_diff(form_data),
         "sincronizar_workspace_branch_local": lambda: sync_branch_workspace_from_adjusted(form_data),
         "criar_branch_local": lambda: create_branch_workspace(form_data),
         "subir_branch_local": start_branch_workspace,
         "parar_branch_local": stop_branch_workspace,
-        "validar_branch_local": validate_branch_workspace,
+        "validar_branch_local": lambda: validate_branch_workspace(form_data),
         "criar_commit_branch_local": lambda: commit_branch_workspace(form_data),
         "fazer_push_branch_local": push_branch_workspace,
         "criar_pull_request_branch_local": lambda: create_branch_pull_requests(form_data),
+        "criar_pull_request_promocao_branch_local": lambda: create_branch_promotion_pull_request(form_data),
+        "atualizar_status_pull_requests_branch_local": lambda: refresh_branch_pull_requests_status(form_data),
+        "confirmar_homologacao_dev_branch_local": lambda: update_branch_dev_homologation(form_data),
         "limpar_fluxo_branch": lambda: CommandResult(True, "Fluxo de branch limpo", "A central limpou o planejamento atual da branch.", json.dumps(clear_branch_flow_state(), ensure_ascii=False, indent=2)),
         "recriar_ambiente": lambda: run_bat(ROOT / "recriar_ambiente_nape_local.bat", cwd=ROOT),
         "iniciar_sistema": lambda: start_active_system(active_path),
-        "parar_sistema": lambda: run_active_lifecycle_action(active_path, "parar"),
+        "parar_sistema": lambda: stop_active_system(active_path),
         "status_sistema": lambda: run_active_lifecycle_action(active_path, "status"),
         "abrir_otp": lambda: open_url(OTP_URL),
         "iniciar_avipe_painel": start_avipe_panel,

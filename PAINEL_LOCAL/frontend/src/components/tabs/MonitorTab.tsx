@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { MonitorData, MonitorLine } from "../../types";
 
 export type MonitorSubtab = "live" | "metrica";
@@ -16,6 +16,18 @@ const FILTER_PLACEHOLDERS: Record<MonitorSubtab, string> = {
 interface MonitorTabProps {
   monitorData: MonitorData | null;
   onRefresh: () => Promise<void>;
+  /** Base do nape-api local (ex.: http://127.0.0.1:5000/). */
+  panelUrl?: string;
+  /** Painel Flask respondendo em /health (sistema iniciado pela central). */
+  systemRunning?: boolean;
+}
+
+function panelSpaUrl(panelUrl: string, path: "watcher" | "atlas"): string {
+  try {
+    return new URL(`${path}/`, panelUrl).href;
+  } catch {
+    return `/${path}/`;
+  }
 }
 
 function filterLines(lines: MonitorLine[], filter: string): MonitorLine[] {
@@ -30,12 +42,19 @@ function formatTime(date: Date): string {
   return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-export function MonitorTab({ monitorData, onRefresh }: MonitorTabProps) {
+export function MonitorTab({
+  monitorData,
+  onRefresh,
+  panelUrl = "http://127.0.0.1:5000/",
+  systemRunning = false,
+}: MonitorTabProps) {
+  const watcherHref = panelSpaUrl(panelUrl, "watcher");
+  const atlasHref = panelSpaUrl(panelUrl, "atlas");
   const [subtab, setSubtab] = useState<MonitorSubtab>("live");
   const [filter, setFilter] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null);
-  const [metricAutoScroll, setMetricAutoScroll] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(true);
   const [metricClearedAfter, setMetricClearedAfter] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -70,14 +89,14 @@ export function MonitorTab({ monitorData, onRefresh }: MonitorTabProps) {
     if (subtab !== "live" && subtab !== "metrica") {
       return;
     }
-    if (subtab === "metrica" && !metricAutoScroll) {
+    if (!autoScroll) {
       return;
     }
     const container = scrollRef.current;
     if (container) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [subtab, filteredLines, filteredMetricLines, monitorData, metricAutoScroll]);
+  }, [subtab, filteredLines, filteredMetricLines, monitorData, autoScroll]);
 
   function handleClearMetrics() {
     const lines = monitorData?.metric_lines ?? [];
@@ -141,44 +160,77 @@ export function MonitorTab({ monitorData, onRefresh }: MonitorTabProps) {
             >
               {refreshing ? "Atualizando..." : "Atualizar agora"}
             </button>
+            {systemRunning ? (
+              <>
+                <a
+                  className="inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-accent to-blue px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+                  href={watcherHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={watcherHref}
+                >
+                  Abrir Watcher
+                </a>
+                <a
+                  className="inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-accent to-blue px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
+                  href={atlasHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={atlasHref}
+                >
+                  Abrir Atlas
+                </a>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="inline-flex shrink-0 cursor-not-allowed items-center justify-center rounded-full border border-line bg-slate-100 px-4 py-2 text-xs font-semibold text-muted opacity-70"
+                  disabled
+                  title="Inicie o sistema na aba Rotina diaria para abrir o Watcher no nape-api local."
+                >
+                  Watcher (inicie o sistema)
+                </button>
+                <button
+                  type="button"
+                  className="inline-flex shrink-0 cursor-not-allowed items-center justify-center rounded-full border border-line bg-slate-100 px-4 py-2 text-xs font-semibold text-muted opacity-70"
+                  disabled
+                  title="Inicie o sistema na aba Rotina diaria para abrir o Atlas no nape-api local."
+                >
+                  Atlas (inicie o sistema)
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-sm">
+        {subtab === "live" ? (
+          <MonitorSubtabBar
+            pathLabel={monitorData?.log_path_short || "Log do sistema ainda indisponivel"}
+            pathTitle={monitorData?.log_path_short}
+            lineHint={
+              monitorData?.lines.length != null
+                ? ` · ${monitorData.lines.length} linha(s) na janela`
+                : null
+            }
+            autoScroll={autoScroll}
+            onAutoScrollChange={setAutoScroll}
+          />
+        ) : null}
         {subtab === "metrica" ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
-            <p className="min-w-0 truncate text-xs text-muted" title={monitorData?.metric_log_path_short}>
-              {monitorData?.metric_log_path_short || "nape_metrica.log ainda nao criado"}
-              {monitorData?.metric_line_count != null
+          <MonitorSubtabBar
+            pathLabel={monitorData?.metric_log_path_short || "nape_metrica.log ainda nao criado"}
+            pathTitle={monitorData?.metric_log_path_short}
+            lineHint={
+              monitorData?.metric_line_count != null
                 ? ` · ${monitorData.metric_line_count} linha(s) na janela`
-                : null}
-            </p>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={metricAutoScroll}
-                className="flex items-center gap-2 rounded-full border border-line bg-slate-50 px-3 py-1 text-xs font-semibold text-ink transition hover:bg-accentSoft"
-                onClick={() => setMetricAutoScroll((current) => !current)}
-                title="Rolar automaticamente para a ultima linha"
-              >
-                <span>Auto Rolagem</span>
-                <span
-                  className={`relative inline-flex h-4 w-7 items-center rounded-full transition ${
-                    metricAutoScroll ? "bg-accent" : "bg-slate-300"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3 w-3 rounded-full bg-white shadow transition ${
-                      metricAutoScroll ? "translate-x-3.5" : "translate-x-0.5"
-                    }`}
-                  />
-                </span>
-                <span className={metricAutoScroll ? "text-accent" : "text-muted"}>
-                  {metricAutoScroll ? "ON" : "OFF"}
-                </span>
-              </button>
+                : null
+            }
+            autoScroll={autoScroll}
+            onAutoScrollChange={setAutoScroll}
+            trailing={
               <button
                 type="button"
                 className="rounded-full border border-line bg-slate-50 px-3 py-1 text-xs font-semibold text-accent transition hover:bg-accentSoft disabled:opacity-60"
@@ -188,8 +240,8 @@ export function MonitorTab({ monitorData, onRefresh }: MonitorTabProps) {
               >
                 Clear
               </button>
-            </div>
-          </div>
+            }
+          />
         ) : null}
 
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -238,6 +290,56 @@ export function MonitorTab({ monitorData, onRefresh }: MonitorTabProps) {
             </>
           ) : null}
         </footer>
+      </div>
+    </div>
+  );
+}
+
+function MonitorSubtabBar({
+  pathLabel,
+  pathTitle,
+  lineHint,
+  autoScroll,
+  onAutoScrollChange,
+  trailing,
+}: {
+  pathLabel: string;
+  pathTitle?: string;
+  lineHint: string | null;
+  autoScroll: boolean;
+  onAutoScrollChange: (value: boolean | ((current: boolean) => boolean)) => void;
+  trailing?: ReactNode;
+}) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2">
+      <p className="min-w-0 truncate text-xs text-muted" title={pathTitle}>
+        {pathLabel}
+        {lineHint}
+      </p>
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autoScroll}
+          className="flex items-center gap-2 rounded-full border border-line bg-slate-50 px-3 py-1 text-xs font-semibold text-ink transition hover:bg-accentSoft"
+          onClick={() => onAutoScrollChange((current) => !current)}
+          title="Rolar automaticamente para a ultima linha"
+        >
+          <span>Auto Rolagem</span>
+          <span
+            className={`relative inline-flex h-4 w-7 items-center rounded-full transition ${
+              autoScroll ? "bg-accent" : "bg-slate-300"
+            }`}
+          >
+            <span
+              className={`inline-block h-3 w-3 rounded-full bg-white shadow transition ${
+                autoScroll ? "translate-x-3.5" : "translate-x-0.5"
+              }`}
+            />
+          </span>
+          <span className={autoScroll ? "text-accent" : "text-muted"}>{autoScroll ? "ON" : "OFF"}</span>
+        </button>
+        {trailing}
       </div>
     </div>
   );

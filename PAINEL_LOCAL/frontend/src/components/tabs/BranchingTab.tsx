@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import type { BranchFlowFile, BranchFlowState } from "../../types";
 import { Field } from "../ui/Field";
+import { BranchPublicationSection } from "./BranchPublicationSection";
 import { Stepper } from "../ui/Stepper";
 import { TooltipButton } from "../ui/TooltipButton";
 import { BRANCH_STEPS, getBranchActiveStepIndex } from "./branchingSteps";
@@ -28,6 +29,7 @@ interface BranchingTabProps {
   onCommitBranch: () => void;
   onPushBranch: () => void;
   onRefreshBranchDiff: () => void;
+  onUpdateBranchPlanning: () => void;
   onSyncBranchWorkspace: () => void;
   prTitle: string;
   onPrTitleChange: (value: string) => void;
@@ -37,7 +39,17 @@ interface BranchingTabProps {
   onPrTargetMainChange: (value: boolean) => void;
   prTargetDev: boolean;
   onPrTargetDevChange: (value: boolean) => void;
-  onCreatePullRequest: () => void;
+  prAdvancedMode: boolean;
+  onPrAdvancedModeChange: (value: boolean) => void;
+  devHomologationConfirmed: boolean;
+  onCreateIntegrationPullRequest: () => void;
+  onRefreshPullRequestStatus: () => void;
+  onDevHomologationChange: (confirmed: boolean) => void;
+  onCreatePromotionPullRequest: () => void;
+  prReviewers: string[];
+  defaultPrReviewers: string[];
+  onRemovePrReviewer: (email: string) => void;
+  onRestorePrReviewers: () => void;
 }
 
 function StatusInline({
@@ -85,6 +97,7 @@ export function BranchingTab({
   onCommitBranch,
   onPushBranch,
   onRefreshBranchDiff,
+  onUpdateBranchPlanning,
   onSyncBranchWorkspace,
   prTitle,
   onPrTitleChange,
@@ -94,7 +107,17 @@ export function BranchingTab({
   onPrTargetMainChange,
   prTargetDev,
   onPrTargetDevChange,
-  onCreatePullRequest,
+  prAdvancedMode,
+  onPrAdvancedModeChange,
+  devHomologationConfirmed,
+  onCreateIntegrationPullRequest,
+  onRefreshPullRequestStatus,
+  onDevHomologationChange,
+  onCreatePromotionPullRequest,
+  prReviewers,
+  defaultPrReviewers,
+  onRemovePrReviewer,
+  onRestorePrReviewers,
 }: BranchingTabProps) {
   const [reviewSubtab, setReviewSubtab] = useState<ReviewSubtab>("diff");
   const activeStep = getBranchActiveStepIndex(branchFlow);
@@ -107,13 +130,6 @@ export function BranchingTab({
   const canValidate = branchFlow.status === "created" || branchFlow.status === "validated";
   const canCommit = branchFlow.status === "validated" && branchFlow.validation.push_allowed;
   const canPush = branchFlow.validation.push_allowed && Boolean(branchFlow.commit_hash);
-  const canCreatePullRequest =
-    Boolean(branchFlow.pushed_at) &&
-    (prTargetMain || prTargetDev) &&
-    prTitle.trim().length > 0;
-  const defaultReviewers = branchFlow.default_pr_reviewers ?? [];
-  const createdPullRequests = branchFlow.pull_requests ?? [];
-
   const executionStatus: "ok" | "warning" | "error" = branchFlow.running_now
     ? "ok"
     : branchFlow.status === "created"
@@ -183,8 +199,7 @@ export function BranchingTab({
                   placeholder="Explique por que essa mudanca deve virar historico proprio."
                 />
               </label>
-
-              <div className="flex flex-wrap gap-2">
+              <div className="flex w-full flex-wrap items-center gap-2">
                 <TooltipButton
                   type="submit"
                   primary
@@ -204,6 +219,30 @@ export function BranchingTab({
                 >
                   {runningAction === "limpar_fluxo_branch" ? "Limpando..." : "Limpar fluxo"}
                 </TooltipButton>
+                {canRefreshDiff ? (
+                  <div className="ml-auto flex shrink-0">
+                    <TooltipButton
+                      type="button"
+                      disabled={
+                        !branchReason.trim() ||
+                        !branchShortName.trim() ||
+                        runningAction === "atualizar_motivo_branch_local"
+                      }
+                      disabledReason={
+                        !branchShortName.trim()
+                          ? "Informe o nome curto antes de salvar."
+                          : !branchReason.trim()
+                            ? "Digite o motivo antes de salvar."
+                            : undefined
+                      }
+                      onClick={() => void onUpdateBranchPlanning()}
+                    >
+                      {runningAction === "atualizar_motivo_branch_local"
+                        ? "Salvando..."
+                        : "Atualizar motivo e nome curto"}
+                    </TooltipButton>
+                  </div>
+                ) : null}
               </div>
             </form>
           </article>
@@ -233,9 +272,18 @@ export function BranchingTab({
             <p className="mt-2 truncate text-xs text-muted" title={branchFlow.workspace_path_short}>
               {branchFlow.workspace_path_short || "Workspace sera criado apos planejar."}
             </p>
-            {branchFlow.push_remote_url ? (
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              O workspace no disco reflete o ajustado apos sincronizar; o Azure DevOps mostra o ultimo commit e push. Antes
+              do commit, exclusoes e alteracoes podem existir so localmente.
+            </p>
+            {branchFlow.workspace_commit_hint ? (
+              <p className="mt-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-relaxed text-amber-950">
+                {branchFlow.workspace_commit_hint}
+              </p>
+            ) : null}
+            {branchFlow.pushed_at && branchFlow.push_remote_url ? (
               <p className="mt-1 truncate text-xs text-muted" title={branchFlow.push_remote_url}>
-                Push: {branchFlow.push_remote_name}
+                Push em {branchFlow.push_remote_name} registrado.
               </p>
             ) : null}
             <p className="mt-2 text-xs leading-relaxed text-muted">{branchFlow.validation.summary}</p>
@@ -331,120 +379,29 @@ export function BranchingTab({
             ) : null}
           </article>
 
-          <article className="rounded-xl border border-line bg-panel p-4 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-accent">Etapa 6 — Pull request</p>
-            <h2 className="mt-1 text-base font-semibold text-ink">Abrir PR no Azure DevOps</h2>
-            <p className="mt-1 text-xs text-muted">
-              Origem:{" "}
-              <span className="font-medium text-ink">{branchFlow.full_branch_name || "—"}</span>. Preencha titulo e
-              descricao conforme o trabalho feito; a central envia para o Azure com os revisores padrao.
-            </p>
-
-            <div className="mt-3 space-y-3">
-              <fieldset>
-                <legend className="mb-1.5 text-xs font-semibold text-ink">Branch alvo</legend>
-                <div className="flex flex-wrap gap-4">
-                  <label className="flex items-center gap-2 text-sm text-ink">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-line text-accent focus:ring-accent"
-                      checked={prTargetMain}
-                      onChange={(event) => onPrTargetMainChange(event.target.checked)}
-                    />
-                    main
-                  </label>
-                  <label className="flex items-center gap-2 text-sm text-ink">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-line text-accent focus:ring-accent"
-                      checked={prTargetDev}
-                      onChange={(event) => onPrTargetDevChange(event.target.checked)}
-                    />
-                    dev
-                  </label>
-                </div>
-                <p className="mt-1 text-[11px] text-muted">Voce pode marcar uma branch ou as duas, se pedirem publicacao dupla.</p>
-              </fieldset>
-
-              <Field label="Titulo do PR" htmlFor="pr-title">
-                <input
-                  id="pr-title"
-                  type="text"
-                  className="w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink outline-none transition focus:border-accent"
-                  value={prTitle}
-                  placeholder="Ex.: feature: ajuste consulta RENAJUD"
-                  onChange={(event) => onPrTitleChange(event.target.value)}
-                />
-              </Field>
-
-              <Field label="Descricao do PR" htmlFor="pr-description">
-                <textarea
-                  id="pr-description"
-                  rows={8}
-                  className="w-full resize-y rounded-lg border border-line bg-white px-3 py-2 text-sm leading-relaxed text-ink outline-none transition focus:border-accent"
-                  value={prDescription}
-                  placeholder="Resumo do que mudou, criterios de teste, links ou observacoes para revisao..."
-                  onChange={(event) => onPrDescriptionChange(event.target.value)}
-                />
-              </Field>
-
-              {defaultReviewers.length ? (
-                <div>
-                  <p className="text-xs font-semibold text-ink">Revisores (fixos)</p>
-                  <ul className="mt-1 flex flex-wrap gap-2">
-                    {defaultReviewers.map((email) => (
-                      <li
-                        key={email}
-                        className="rounded-full border border-line bg-slate-50 px-2.5 py-1 text-[11px] text-muted"
-                      >
-                        {email}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-
-              <TooltipButton
-                type="button"
-                primary
-                disabled={runningAction === "criar_pull_request_branch_local" || !canCreatePullRequest}
-                disabledReason={
-                  !branchFlow.pushed_at
-                    ? "Faca o push da branch antes de abrir pull request."
-                    : !prTargetMain && !prTargetDev
-                      ? "Selecione main, dev ou ambas."
-                      : !prTitle.trim()
-                        ? "Informe o titulo do pull request."
-                        : undefined
-                }
-                onClick={() => void onCreatePullRequest()}
-              >
-                {runningAction === "criar_pull_request_branch_local" ? "Criando PR..." : "Criar pull request"}
-              </TooltipButton>
-
-              {createdPullRequests.length ? (
-                <ul className="space-y-2 rounded-lg border border-line bg-slate-50 p-3 text-xs">
-                  {createdPullRequests.map((item) => (
-                    <li key={`${item.target_branch}-${item.pull_request_id}`}>
-                      <span className="font-semibold text-ink">{item.target_branch}</span>
-                      {item.reused_existing ? (
-                        <span className="text-muted"> — PR ativo reutilizado</span>
-                      ) : null}
-                      {" — "}
-                      <a
-                        href={item.web_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-medium text-accent underline-offset-2 hover:underline"
-                      >
-                        #{item.pull_request_id}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-            </div>
-          </article>
+          <BranchPublicationSection
+            branchFlow={branchFlow}
+            runningAction={runningAction}
+            prTitle={prTitle}
+            onPrTitleChange={onPrTitleChange}
+            prDescription={prDescription}
+            onPrDescriptionChange={onPrDescriptionChange}
+            prReviewers={prReviewers}
+            defaultPrReviewers={defaultPrReviewers}
+            onRemovePrReviewer={onRemovePrReviewer}
+            onRestorePrReviewers={onRestorePrReviewers}
+            prAdvancedMode={prAdvancedMode}
+            onPrAdvancedModeChange={onPrAdvancedModeChange}
+            prTargetMain={prTargetMain}
+            onPrTargetMainChange={onPrTargetMainChange}
+            prTargetDev={prTargetDev}
+            onPrTargetDevChange={onPrTargetDevChange}
+            devHomologationConfirmed={devHomologationConfirmed}
+            onCreateIntegrationPullRequest={onCreateIntegrationPullRequest}
+            onRefreshPullRequestStatus={onRefreshPullRequestStatus}
+            onDevHomologationChange={onDevHomologationChange}
+            onCreatePromotionPullRequest={onCreatePromotionPullRequest}
+          />
         </div>
 
         <article className="flex min-h-0 flex-col rounded-xl border border-line bg-panel shadow-sm">

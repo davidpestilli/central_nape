@@ -1,4 +1,6 @@
 # Regenera config.ini (e CA CRCJud) na copia ajustada informada ou na versao ativa.
+# Watcher: APP (ambientes=app). Atlas: ambiente=prd + [mysql_avipe_prd] alias local do espelho.
+# local_watcher_principal em nape_local.config.json -> [watcher] local_principal (preferidos sem Easy Auth).
 param(
     [string] $AjustadoPath = ""
 )

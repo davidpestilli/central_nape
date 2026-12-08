@@ -4,6 +4,7 @@ export type AppTab =
   | "monitoramento"
   | "regras"
   | "otp"
+  | "espelho"
   | "configuracao";
 
 export const tabs: Array<{ id: AppTab; label: string }> = [
@@ -12,5 +13,6 @@ export const tabs: Array<{ id: AppTab; label: string }> = [
   { id: "monitoramento", label: "Monitoramento" },
   { id: "regras", label: "Regras do robo" },
   { id: "otp", label: "OTP local" },
+  { id: "espelho", label: "Espelho" },
   { id: "configuracao", label: "Configuracao" },
 ];

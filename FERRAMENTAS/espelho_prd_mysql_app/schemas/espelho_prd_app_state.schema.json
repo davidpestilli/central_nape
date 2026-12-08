@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "espelho_prd_app_state.v1",
+  "type": "object",
+  "required": ["version", "phase"],
+  "properties": {
+    "version": { "const": 1 },
+    "phase": {
+      "enum": [
+        "ocioso",
+        "checando_schema",
+        "bloqueado_schema",
+        "baixando",
+        "pronto_para_aplicar",
+        "aplicando",
+        "gerando_rollups",
+        "concluido",
+        "concluido_com_aviso",
+        "erro"
+      ]
+    },
+    "run_id": { "type": ["string", "null"] },
+    "schema_ok": { "type": ["boolean", "null"] },
+    "fingerprint_prd": { "type": ["string", "null"] },
+    "fingerprint_last_apply": { "type": ["string", "null"] },
+    "last_download_at": { "type": ["string", "null"] },
+    "last_apply_at": { "type": ["string", "null"] },
+    "error": { "type": ["string", "null"] },
+    "log_path": { "type": ["string", "null"] },
+    "progress": { "type": ["string", "null"] },
+    "updated_at": { "type": ["string", "null"] }
+  },
+  "additionalProperties": false
+}

@@ -137,3 +137,89 @@ Resumo do que entrou no codigo nesta iteracao:
 3. Entrada/saida em qualquer lado do cartao de etapa; toolbar Origem/Destino na edicao de arestas.
 4. Rascunhos reutilizaveis apos reinicio: cadastro idempotente, chips de rascunho, persistencia de layout para `rascunho`, mensagens de API sem engolir HTTP 400 no cadastro.
 5. Documentacao de exclusao manual de rascunho (espelho / Supabase / localStorage).
+
+## Melhorias da central (desde o commit `c98cbdc`, rodada 2026-12-08)
+
+Tudo o que entrou na Central Operacional (`PAINEL_LOCAL`) depois do ultimo commit
+(`Melhorar fluxogramas versionados: setas, pinos e rascunhos.`). A aba Regras do
+robo nao mudou nesta rodada.
+
+### 1. Aba Espelho (PRD → MySQL APP)
+
+Copia so leitura do MySQL de producao para o MySQL APP local.
+
+- **UI:** aba `Espelho` (`?tab=espelho`), `EspelhoTab.tsx`, tipos em `types.ts`,
+  cliente em `api.ts`.
+- **API Django:** `painel/espelho_views.py` + `painel/espelho_prd_services.py`.
+  Rotas: `GET /api/espelho/estado/`, `GET /api/espelho/log/`,
+  `GET /api/espelho/conexoes/`, `POST /api/espelho/validar/`,
+  `POST /api/espelho/baixar/`, `POST /api/espelho/aplicar/`.
+- **CLI:** pacote `FERRAMENTAS/espelho_prd_mysql_app` (schema-check, download
+  full/diff 14 dias, apply com backup, rollups). Staging em
+  `consultas/data/espelho_prd_app/` (gitignore). Estado em
+  `ATIVOS/espelho_prd_app_state.json`.
+- **UI operacional:** chips PRD/APP, colunas PRD / baixadas / APP, recarga
+  completa (`download --full`), atalhos para Rotina, Monitoramento e Watcher.
+- **Revisao do diff:** subquery no PRD para pares `(base, num_processo)` (evita
+  `IN` gigante); exportacao de filas antes dos logs; `counts.py` com COUNT ao
+  vivo no APP; rollup in-process (`executar_refresh_dia`) com preflight (o
+  subprocesso `watcher_rollup_backfill.py` recusa `kv:` nesta maquina).
+- **Docs:** `PAINEL_LOCAL/docs/PLANO_ESPELHAMENTO_PRD_MYSQL_APP.md`,
+  `PAINEL_LOCAL/docs/IMPLEMENTACAO_ESPELHO_FASES.md`, secao Espelho em
+  `GUIA_OPERACAO_DIARIA.md`.
+- **Testes:** `painel/test_espelho.py`. Smoke visual da Pesquisa do Watcher
+  ainda pendente.
+
+### 2. Aba Branching — etapa Publicacao
+
+A sexta etapa deixou de ser so “abrir PR” e passou a ser o pipeline
+**Integrar → Homologar → Promover**.
+
+- **UI:** `BranchPublicationSection.tsx`, `PrDescriptionField.tsx`,
+  `PrReviewersField.tsx`, preview `utils/prDescriptionPreview.tsx`. Label da
+  etapa: `Publicacao` (`branchingSteps.ts`).
+- **Fluxo:** PR feature → `dev`; apos merge completed + confirmacao de
+  homologacao, PR `dev` → `main`. Revisores editaveis (padrao da lista
+  operacional; da para remover/restaurar). Modo avancado ainda permite
+  destinos `main`/`dev` no mesmo envio.
+- **Backend:** snapshot `publication` em `ATIVOS/branch_flow_state.json`;
+  acoes `criar_pull_request_branch_local`,
+  `criar_pull_request_promocao_branch_local`,
+  `atualizar_status_pull_requests_branch_local`,
+  `confirmar_homologacao_dev_branch_local`; pacote `pr_package` (titulo,
+  descricao, revisores) reutilizado na promocao.
+- **Workspace vs Git:** sincronizar do `ajustado` muda o disco; so entra no
+  remoto apos **Criar commit** e **Push**. Planejamento (motivo/nome curto)
+  atualizavel sem recriar a branch (`atualizar_motivo_branch_local`).
+- **Testes:** publicacao, homologacao so apos merge, revisores, porcelain,
+  filtro de `git add` (inclusao de `D` rastreados).
+
+### 3. Aba Monitoramento
+
+- Links para **Watcher** e **Atlas** do nape-api local quando o sistema esta
+  no ar (`panelUrl` + `systemRunning`).
+- Autoscroll unificado Live/Metricas; filtros e limpeza de metricas
+  inalterados no restante.
+
+### 4. Toast de acoes
+
+- Erro de rede na `executeAction` vira toast (`Acao nao concluida`) em vez de
+  falha silenciosa.
+- Toast com falha ou `output` fica **fixo** ate dispensar; sucesso curto some
+  em 8 s. Copiar titulo + resumo + saida.
+
+### 5. Config local gerado pela rotina (apoio da central)
+
+`FERRAMENTAS/lib_nape_local_config.ps1` (e `reaplicar_config_ajustado.ps1`):
+
+- multi-base: copia o bloco `[base:*]` do `config.hml.ini` (todas as chaves);
+- Watcher local so `ambiente=app`; Atlas `ambiente=prd` com alias
+  `[mysql_avipe_prd]` = `[mysql_avipe]` (espelho PRD no APP);
+- RENAJUD client id/secret do HML (override no `nape_local.config.json`);
+- `serp_jud_client_secret` vazio no ajustado (segredo inexistente no
+  `nape-app-kv`); `serp_jud_password` opcional;
+- `watcher.local_principal` a partir de `local_watcher_principal`.
+
+### 6. Bundle React
+
+Rebuild em `PAINEL_LOCAL/frontend/dist/` (hashes novos de JS/CSS).

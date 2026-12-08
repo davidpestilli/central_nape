@@ -1009,3 +1009,342 @@ Default em código: `Get-LocalSiglaUsuario` → `NAPE_PE`; `Get-LocalMysqlEprocU
 - Coletor (`avipe_painel_sync`): persiste `base` em `watcher_pesquisas` (commit `b8041fd`).
 - Painel (`avipe_painel_web`): coluna **Base** na aba Pesquisa (commit `cb7028c`).
 - **Atenção (futuro, Supabase/coletor):** unicidade `(origem_ambiente, pesquisa_chave)` **não** inclui instância eProc; colisão possível se o mesmo processo/CPF/ciclo existir em duas bases com a mesma chave — ver `avipe_painel_sync/MEMORIA_CONSTRUCAO.md` e `avipe_painel_web/MEMORIA_CONSTRUCAO.md`. Risco baixo enquanto as instâncias forem distintas na prática.
+
+## 2026-11-10 - automação de nova versão
+
+- nova versão preparada: 2026-11-10_89f7505
+- commit remoto identificado: 89f7505d4771b05f58b99236ebf3ca86c60f889e
+- resumo do commit:
+  Merged PR 70889: fix(renajud): homologa├º├úo passa a usar o client renajud-tjsp
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-13 - automação de nova versão
+
+- nova versão preparada: 2026-11-13_29c5f83
+- commit remoto identificado: 29c5f8348de0fc38fdcaa53adc04e26f55a0f7b8
+- resumo do commit:
+  Merged PR 70971: feat(watcher): M1 Azure ÔÇö SPA + API pesquisa (avipe_pesquisa_endereco)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-13 - automação de nova versão
+
+- nova versão preparada: 2026-11-13_d235ca8
+- commit remoto identificado: d235ca8d7e895203a709706de938bfae2e03aba5
+- resumo do commit:
+  Merged PR 71100: Watcher Azure M2 ÔÇö Lotes + Home Entradas (sem rollups)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-13 - automação de nova versão
+
+- nova versão preparada: 2026-11-13_66fbae6
+- commit remoto identificado: 66fbae618eace1c51e8ce5722ea2264d32c19c63
+- resumo do commit:
+  Merged PR 71120: feat(watcher): M3 preferidos Azure (API, DDL, UI HML)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-14 - automação de nova versão
+
+- nova versão preparada: 2026-11-14_519b0b1
+- commit remoto identificado: 519b0b1278eaf0aec5631d3f0a264728be896695
+- resumo do commit:
+  Merged PR 71136: Watcher M4 ÔÇö schema 2 com telemetria MySQL direta (sem job externo)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-16 - automação de nova versão
+
+- nova versão preparada: 2026-11-16_d445409
+- commit remoto identificado: d4454097369a8e1b3f514ed308e1f5e6afeea483
+- resumo do commit:
+  Merged PR 71175: Watcher M5 (HML): rollups, WebJob noturno e per├¡odos longos na Home
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-16 - automação de nova versão
+
+- nova versão preparada: 2026-11-16_179ed1d
+- commit remoto identificado: 179ed1d1708bb836d0aa4e2b163749dec15fc020
+- resumo do commit:
+  Merged PR 71185: Watcher M6 (Azure): paridade Home/Pesquisa e dias n├úo ├║teis
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-16 - automação de nova versão
+
+- nova versão preparada: 2026-11-16_730ad88
+- commit remoto identificado: 730ad8895650ce37bfa527835693977cec6caff1
+- resumo do commit:
+  Merged PR 71209: fix(watcher): M7 ÔÇö hotfixes Home, Evolu├º├úo, rollups h├¡bridos e worker
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-17 - automação de nova versão
+
+- nova versão preparada: 2026-11-17_c010f13
+- commit remoto identificado: c010f13712a82e4dcfed60f23fd0ffae96ab1761
+- resumo do commit:
+  Merged PR 71263: Watcher M7ÔÇôM9 ÔÇö specs, contagem unificada, rollup inser├º├úo tardia e dual-eixo
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-17 - automação de nova versão
+
+- nova versão preparada: 2026-11-17_3e339f3
+- commit remoto identificado: 3e339f347eb19ac56633e81acba5ae34b924dec4
+- resumo do commit:
+  Merged PR 71291: Watcher ÔÇö Lotes alinhados ao Modo 2 (dia├ù├│rg├úo) com rollup
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-17 - Atlas NAPE M1 (migração Azure)
+
+- Entrega M1 concluída no `nape-api` da versão ativa `2026-11-17_3e339f3`: blueprint `/atlas`, `/api/atlas/me`, `/api/atlas/config`, static `static/atlas/`, testes `test_atlas_auth.py`.
+- Frontend `nape`: `build:azure`, `AppAzure.tsx`, sem Supabase no boot do bundle Azure.
+- Estudo: `projetos/atlas_migration/` — [ENTREGA_M1.md](../atlas_migration/ENTREGA_M1.md), spec `ATLAS_M1_AZURE.md` no nape-api.
+- Próximo: M2 `GET /api/atlas/operacional/resumo` — [PROMPT_CONVERSA_M2.md](../atlas_migration/PROMPT_CONVERSA_M2.md).
+- Política de dados: `nape_*` Supabase → `avipe_nape_*` (M3+); operação AVIPE só leitura — [MODELO_DADOS_ORIGENS.md](../atlas_migration/MODELO_DADOS_ORIGENS.md).
+
+## 2026-11-17 - Atlas NAPE M2 (operação Azure)
+
+- Entrega M2: `GET /api/atlas/operacional/resumo`, `atlas/operacional.py`, VIEW `avipe_watcher_linha`, testes `test_atlas_operacional` (7 OK).
+- Frontend: `fetchOperacionalResumo`, `AppAzure.tsx`, ramo Azure em `supabase-metrics.ts`.
+- Registro: [ENTREGA_M2.md](../atlas_migration/ENTREGA_M2.md). Evidência HML: paridade M0 + DDL Watcher na tabela do PR.
+- M3 (17/11): estrutura MySQL, ETL, `/api/atlas/estrutura` — [ENTREGA_M3.md](../atlas_migration/ENTREGA_M3.md).
+- M4 (17/11): home integrada — `main-azure.tsx` monta `App.tsx`; Easy Auth; `/admin` bloqueado — [ENTREGA_M4.md](../atlas_migration/ENTREGA_M4.md), [ATLAS_M4_AZURE.md](VERSOES/2026-11-17_3e339f3/ajustado/nape-api/ATLAS_M4_AZURE.md).
+- M5 (17/11): admin leitura — allowlist `avipe_atlas_admin`, `GET /api/atlas/admin/overview` — [ENTREGA_M5.md](../atlas_migration/ENTREGA_M5.md), [ATLAS_M5_AZURE.md](VERSOES/2026-11-17_3e339f3/ajustado/nape-api/ATLAS_M5_AZURE.md).
+- M6 (17/11): admin escrita — `atlas/admin_mutations.py`, REST `/api/atlas/admin/*`, paridade `supabase-admin.ts`, `/admin` editável Azure, `test_atlas_admin_mutations` — [ENTREGA_M6.md](../atlas_migration/ENTREGA_M6.md), [ATLAS_M6_AZURE.md](VERSOES/2026-11-17_3e339f3/ajustado/nape-api/ATLAS_M6_AZURE.md).
+- M7 (17/11): exports Excel (home implantação, admin estrutura) + relatório HTML no bundle Azure; `features.exports` em `/api/atlas/config`; logos via `BASE_URL` embutidos no HTML; static rebuild — [ENTREGA_M7.md](../atlas_migration/ENTREGA_M7.md), [ATLAS_M7_AZURE.md](VERSOES/2026-11-17_3e339f3/ajustado/nape-api/ATLAS_M7_AZURE.md).
+- M8 (17/11): **fechado** — CSP; bundle auditado; DDL+ETL HML; HML Easy Auth (401 anônimo); 27 testes — [ENTREGA_M8.md](../atlas_migration/ENTREGA_M8.md), [ATLAS_M8_AZURE.md](VERSOES/2026-11-17_3e339f3/ajustado/nape-api/ATLAS_M8_AZURE.md).
+- M9 (17/11): **cutover técnico PRD** — DDL Watcher 002/003 + Atlas 001/002 em `nape_core_db`; ETL 1:1; `config.prd.ini` `[atlas]`; Easy Auth 302 na borda; pendências: deploy release, seed `avipe_atlas_admin`, matriz autenticada, comunicação formal — [ENTREGA_M9.md](../atlas_migration/ENTREGA_M9.md), [ATLAS_M9_AZURE.md](VERSOES/2026-11-17_3e339f3/ajustado/nape-api/ATLAS_M9_AZURE.md).
+- Próximo: M10 descomissionamento Supabase Atlas.
+- DDL/ETL APP/HML/PRD: [DDL_POR_MILESTONE.md](../atlas_migration/DDL_POR_MILESTONE.md), [PROMOCAO_HML_DDL_ETL.md](../atlas_migration/PROMOCAO_HML_DDL_ETL.md).
+
+## 2026-11-17 - automação de nova versão
+
+- nova versão preparada: 2026-11-17_2cb05c6
+- commit remoto identificado: 2cb05c63590ec066e6cb11ae3760c912f5802eba
+- resumo do commit:
+  Merged PR 71318: Atlas NAPE no Azure ÔÇö promo├º├úo HML (M1ÔÇôM8)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-17 - automação de nova versão
+
+- nova versão preparada: 2026-11-17_2e35dc8
+- commit remoto identificado: 2e35dc85298b05d09cbc3eec4ac505e85cf4186d
+- resumo do commit:
+  Merged PR 71327: feat/azure-watcher-catalogo-atlas-hml
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-18 - automação de nova versão
+
+- nova versão preparada: 2026-11-18_62db83c
+- commit remoto identificado: 62db83c2d8ba32d10c6a7bc0ac6dba0b28b59927
+- resumo do commit:
+  Merged PR 71346: fix(watcher): alinhar Home Entradas por RAJ com a Pesquisa (eixo entrada)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-18 - automação de nova versão
+
+- nova versão preparada: 2026-11-18_8d924a5
+- commit remoto identificado: 8d924a5ac03c5a474d1811310468e3ef62ab6fdd
+- resumo do commit:
+  Merged PR 71350: fix(prd): telemetria MySQL no worker e Atlas com contagem Modo 3
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-18 - automação de nova versão
+
+- nova versão preparada: 2026-11-18_7fb5216
+- commit remoto identificado: 7fb52168c81061b3bee89540781284fa3e287203
+- resumo do commit:
+  Merged PR 71361: fix(watcher): corrigir +3h em Processado em / Juntado em (Azure ├ù Supabase)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-18 - automação de nova versão
+
+- nova versão preparada: 2026-11-18_7c3502c
+- commit remoto identificado: 7c3502c435f220a8b360f3d550027d6a05f76e8a
+- resumo do commit:
+  Merged PR 71381: Corrigir coluna RAJ vazia na aba Lotes (PRD)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-18 - automação de nova versão
+
+- nova versão preparada: 2026-11-18_702457e
+- commit remoto identificado: 702457ee21f3b5dec90b27695fc316635132bf8e
+- resumo do commit:
+  Merged PR 71398: Feature/2026 11 18 c17be86 feature/serpjud client proprio
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-18 - automação de nova versão
+
+- nova versão preparada: 2026-11-18_fabed5a
+- commit remoto identificado: fabed5a4375a055107674571aee83cec55746192
+- resumo do commit:
+  Merged PR 71445: fix(webjobs): run.py acha o bootstrap pela raiz do site (c├│pia do Kudu)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-19 - automação de nova versão
+
+- nova versão preparada: 2026-11-19_25b43fd
+- commit remoto identificado: 25b43fd9e5e3746f90489484b5731a4d1a760404
+- resumo do commit:
+  Merged PR 71470: Reorganiza documenta├º├úo (raiz limpa) e fixa su├¡te de testes (290 OK)
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-19 - automação de nova versão
+
+- nova versão preparada: 2026-11-19_aca5804
+- commit remoto identificado: aca5804ee4b30a62fb8a58715038233a7097cc94
+- resumo do commit:
+  Merged PR 71471: hotfix(HML): desativa singleton do WebJob avipe
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-19 - automação de nova versão
+
+- nova versão preparada: 2026-11-19_b181433
+- commit remoto identificado: b18143362623fdf8b53c4b6639c6529b6c63b500
+- resumo do commit:
+  Merged PR 71491: fix(otp): endere├ºos e ├│bitos compartilham a solicita├º├úo de OTP do painel
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-23 - automação de nova versão
+
+- nova versão preparada: 2026-11-23_2427f98
+- commit remoto identificado: 2427f98d5f44a5e86701e036e84a8ec683fb028b
+- resumo do commit:
+  Merged PR 71572: Atlas (Estrutura): modal de primeiras pesquisas e renomea├º├úo ÔÇ£Varas com utiliza├º├úoÔÇØ
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-11-23 - automação de nova versão
+
+- nova versão preparada: 2026-11-23_a200b8c
+- commit remoto identificado: a200b8cc2ad28a2a06baaa2145efbf49d4167c23
+- resumo do commit:
+  Merged PR 71659: Atlas: melhorias no modal "Unidades que iniciaram pesquisas"
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-12-03 - automação de nova versão
+
+- nova versão preparada: 2026-12-03_700ab12
+- commit remoto identificado: 700ab121d4a5fcb03463be843a4e1a2d9d1aa794
+- resumo do commit:
+  Merged PR 72411: Mapa de calor de utiliza├º├úo no Atlas
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-12-03 - automação de nova versão
+
+- nova versão preparada: 2026-12-03_0c4bc69
+- commit remoto identificado: 0c4bc697c8cc2805c3982d1ea3a404f7889fdef4
+- resumo do commit:
+  Merged PR 72500: chore(obitos): intervalo entre ciclos do modo ├│bitos em 40 s
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-12-03 - modo óbitos no Watcher e no Atlas
+
+- versão: `2026-12-03_0c4bc69` (`ajustado`)
+- o select Modo passa a escolher a fila (`avipe_pesquisa_endereco` ou `avipe_pesquisa_obito`), em vez de filtrar a telemetria da view de endereços
+- view `avipe_watcher_linha_obito` e coluna `fila` no rollup aplicadas em HML (5.518 linhas) e produção (14 linhas)
+- Home e Lotes têm select próprio; o Atlas tem um select para o aplicativo inteiro
+- plano: `VERSOES/2026-12-03_0c4bc69/ajustado/PLANO_MODO_OBITOS_WATCHER_ATLAS.md`
+- histórico de construção: `VERSOES/2026-12-03_0c4bc69/ajustado/MEMORIA_CONSTRUCAO.md`
+
+## 2026-12-04 - automação de nova versão
+
+- nova versão preparada: 2026-12-04_8b60063
+- commit remoto identificado: 8b600634279e8365c7462e3f6903f6c708d96025
+- resumo do commit:
+  Merged PR 72521: feat(watcher-atlas): modo ├ôbitos com fila avipe_pesquisa_obito e select nas abas
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-12-04 - automação de nova versão
+
+- nova versão preparada: 2026-12-04_0ed016c
+- commit remoto identificado: 0ed016ccad0fe94f04d99851f50bf687c9be8e0b
+- resumo do commit:
+  Merged PR 72573: fix(watcher-atlas): chips Home, Modo na nav, calor por processo e loading
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-12-04 - automação de nova versão
+
+- nova versão preparada: 2026-12-04_d692114
+- commit remoto identificado: d692114444595c3b67ee48a0a18923e4b351833c
+- resumo do commit:
+  Merged PR 72587: fix(watcher): Home em Todo per├¡odo sem dias no rollup
+- a estrutura ase e justado foi criada automaticamente pela rotina da raiz do NAPE_LOCAL
+- a nova justado nasceu da ase, sem reaproveitar alterações funcionais da versão ativa anterior
+- a ativação dessa nova versão depende de validação manual, salvo uso explícito da opção de ativação
+
+## 2026-12-08 - espelho PRD → MySQL APP
+
+- pacote `FERRAMENTAS/espelho_prd_mysql_app`: schema-check, download para staging e apply só no APP, com backup prévio
+- primeira carga aplicada neste dia no APP local; rollups de 18/11/2025 a 07/12/2026 com `ambiente=app`
+- o PRD permanece somente leitura
+- Central: aba **Espelho** (`?tab=espelho`) e rotas `/api/espelho/`
+- guia: seção Espelho em `GUIA_OPERACAO_DIARIA.md`
+
+## 2026-12-08 - revisão do espelho
+
+- diff de 14 dias passa a usar subquery no PRD para `(base, num_processo)`, em vez de montar a lista de pares em Python (IN grande estourava o tempo)
+- exportação: filas antes dos logs; carga no APP permanece na ordem anterior
+- `counts.py`: contagem ao vivo do APP separada das linhas baixadas
+- rollup in-process (`executar_refresh_dia`) com preflight; o script `watcher_rollup_backfill.py` não autentica via `kv:` nesta máquina
+- aba Espelho: colunas PRD / baixadas / APP, chips de conexão, recarga completa e atalhos de Rotina, Monitoramento e Watcher
+- smoke visual da Pesquisa do Watcher ainda não foi feito
+- dry-run do diff em 08/12/2026 (sem gravar staging): endereços 5 356 de 34 623, execuções 107 245 de 414 506, processos 11 607; o SQL de `avipe_log_processo` inclui a subquery `(base, num_processo)`
+
+## 2026-12-08 - publicação na aba Branching, monitoramento e toast
+
+- etapa 6 da aba Branching passou a **Publicacao**: PR feature → `dev`, homologação após merge, depois PR `dev` → `main` (`BranchPublicationSection.tsx`, snapshot `publication` em `branch_flow_state.json`)
+- revisores do PR editáveis; pacote titulo/descricao reutilizado na promoção; status remoto atualizável pela central
+- sincronizar workspace do `ajustado` não publica sozinho: precisa commit + push; exclusões rastreadas entram no `git add` quando selecionadas
+- Monitoramento: atalhos Watcher e Atlas do nape-api local quando o sistema está no ar
+- toast de ação: erro de rede visível; falha/`output` permanece até dispensar
+- detalhe de construção da central: `PAINEL_LOCAL/docs/FLUXOGRAMAS_VERSIONADOS.md` (seção rodada 2026-12-08)

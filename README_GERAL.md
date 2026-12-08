@@ -107,7 +107,7 @@ Estrutura funcional atual:
 - `central_operacional`
   configuracao do projeto Django
 - `docs`
-  documentacao da central (ex.: `FLUXOGRAMAS_VERSIONADOS.md`)
+  documentacao da central (`FLUXOGRAMAS_VERSIONADOS.md`, plano e fases do Espelho)
 - `supabase/migrations`
   SQL das tabelas de fluxogramas versionados
 - `Legado`

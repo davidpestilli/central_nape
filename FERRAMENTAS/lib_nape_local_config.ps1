@@ -1,4 +1,4 @@
-function Get-LocalKeyVaultUrl {
+﻿function Get-LocalKeyVaultUrl {
     param($Config)
 
     $value = [string] $Config.local_key_vault_url
@@ -42,10 +42,45 @@ function Get-LocalRenajudCredenciais {
     return "37450364840;Bwv1007!!!"
 }
 
-function Get-LocalRenajudClientSecret {
-    param($Config)
+function Get-LocalRenajudClientId {
+    param(
+        $Config,
+        [string] $TargetPath
+    )
 
-    return [string] $Config.local_renajud_client_secret
+    $explicit = [string] $Config.local_renajud_client_id
+    if ($explicit) {
+        return $explicit
+    }
+
+    $hmlContent = Get-LocalHmlConfigContent -TargetPath $TargetPath
+    if ($hmlContent) {
+        $fromHml = Get-IniValue -Content $hmlContent -SectionName "credenciais" -KeyName "renajud_client_id"
+        if ($fromHml) {
+            return $fromHml
+        }
+    }
+
+    return ""
+}
+
+function Get-LocalRenajudClientSecret {
+    param(
+        $Config,
+        [string] $TargetPath
+    )
+
+    $explicit = [string] $Config.local_renajud_client_secret
+    if ($explicit) {
+        return $explicit
+    }
+
+    $hmlContent = Get-LocalHmlConfigContent -TargetPath $TargetPath
+    if (-not $hmlContent) {
+        return ""
+    }
+
+    return Get-IniValue -Content $hmlContent -SectionName "credenciais" -KeyName "renajud_client_secret"
 }
 
 function Get-LocalMysqlAvipeValue {
@@ -177,6 +212,17 @@ function Get-LocalTelemetriaAmbiente {
     return "app"
 }
 
+function Get-LocalWatcherPrincipal {
+    param($Config)
+
+    $value = [string] $Config.local_watcher_principal
+    if ($value -and $value.Contains("@")) {
+        return $value.Trim()
+    }
+
+    return ""
+}
+
 function Get-LocalCrcjudApi {
     param($Config)
 
@@ -192,6 +238,16 @@ function Get-LocalCrcjudCredenciais {
     param($Config)
 
     return [string] $Config.local_crcjud_credenciais
+}
+
+function Get-LocalSerpJudPassword {
+    param($Config)
+
+    if ($null -eq $Config.PSObject.Properties["local_serp_jud_password"]) {
+        return ""
+    }
+
+    return [string] $Config.local_serp_jud_password
 }
 
 function Get-LocalCrcjudCaBundleRelative {
@@ -430,6 +486,195 @@ function Get-IniSectionBlock {
     return ($block -join [Environment]::NewLine)
 }
 
+function Add-IniSectionClone {
+    param(
+        [string] $Content,
+        [string] $FromSection,
+        [string] $ToSection,
+        [string[]] $PreambleComments = @()
+    )
+
+    $existing = Get-IniSectionBlock -Content $Content -SectionName $ToSection
+    if ($existing) {
+        $Content = Remove-IniSection -Content $Content -SectionName $ToSection
+    }
+
+    $sourceBlock = Get-IniSectionBlock -Content $Content -SectionName $FromSection
+    if (-not $sourceBlock) {
+        throw "INI: secao [$FromSection] nao encontrada para clonar em [$ToSection]."
+    }
+
+    $lines = [System.Collections.Generic.List[string]](Split-IniLines -Content $sourceBlock)
+    $lines[0] = "[$ToSection]"
+    $cloneLines = New-Object System.Collections.Generic.List[string]
+    foreach ($comment in $PreambleComments) {
+        $cloneLines.Add($comment)
+    }
+    foreach ($line in $lines) {
+        $cloneLines.Add($line)
+    }
+
+    $suffix = ($cloneLines -join [Environment]::NewLine) + [Environment]::NewLine
+    $trimmed = $Content.TrimEnd()
+    if ($trimmed) {
+        return $trimmed + [Environment]::NewLine + [Environment]::NewLine + $suffix
+    }
+    return $suffix
+}
+
+function Get-IniDottedKeysInSection {
+    param(
+        [string] $Content,
+        [string] $SectionName
+    )
+
+    $keys = New-Object System.Collections.Generic.List[string]
+    $inSection = $false
+    foreach ($line in (Split-IniLines -Content $Content)) {
+        if ($line -match '^\s*\[(.+)\]\s*$') {
+            $inSection = ($matches[1] -eq $SectionName)
+            continue
+        }
+
+        if (-not $inSection) {
+            continue
+        }
+
+        if ($line -match '^\s*([^#;\s][^=]*?)\s*=\s*(.*)$') {
+            $keys.Add($matches[1].Trim())
+        }
+    }
+
+    return $keys
+}
+
+function Remove-AllBaseIniSections {
+    param([string] $Content)
+
+    $sectionNames = [regex]::Matches($Content, '(?m)^\s*\[(base:[^\]]+)\]\s*$') | ForEach-Object {
+        $_.Groups[1].Value
+    } | Select-Object -Unique
+
+    $updatedContent = $Content
+    foreach ($sectionName in $sectionNames) {
+        $updatedContent = Remove-IniSection -Content $updatedContent -SectionName $sectionName
+    }
+
+    return $updatedContent
+}
+
+function Remove-CommentedMultibaseExampleBlock {
+    param([string] $Content)
+
+    $lines = [System.Collections.Generic.List[string]](Split-IniLines -Content $Content)
+    $output = New-Object System.Collections.Generic.List[string]
+    $inExample = $false
+
+    foreach ($line in $lines) {
+        if ($line -match '^\s*;\s*\[base:2g\]\s*$') {
+            $inExample = $true
+            continue
+        }
+
+        if ($inExample) {
+            if ($line -match '^\s*;\s*geral\.id_pessoa_entidade') {
+                $inExample = $false
+            }
+            continue
+        }
+
+        $output.Add($line)
+    }
+
+    return ($output -join [Environment]::NewLine)
+}
+
+function Get-HmlMultibaseTailContent {
+    param([string] $HmlContent)
+
+    $lines = Split-IniLines -Content $HmlContent
+    $start = -1
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*;\s*──\s*Execução Fiscal') {
+            $start = $i
+            break
+        }
+    }
+
+    if ($start -lt 0) {
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^\s*\[base:[^\]]+\]\s*$') {
+                $start = $i
+                break
+            }
+        }
+    }
+
+    if ($start -lt 0) {
+        return ""
+    }
+
+    return ($lines[$start..($lines.Count - 1)] -join [Environment]::NewLine)
+}
+
+function Insert-TextBeforeIniSection {
+    param(
+        [string] $Content,
+        [string] $SectionName,
+        [string] $Text
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Text)) {
+        return $Content
+    }
+
+    $lines = [System.Collections.Generic.List[string]](Split-IniLines -Content $Content)
+    $insertAt = $lines.Count
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match ("^\s*\[{0}\]\s*$" -f [regex]::Escape($SectionName))) {
+            $insertAt = $i
+            break
+        }
+    }
+
+    if ($insertAt -gt 0 -and -not [string]::IsNullOrWhiteSpace($lines[$insertAt - 1])) {
+        $lines.Insert($insertAt, "")
+        $insertAt++
+    }
+
+    foreach ($tailLine in (($Text -split "`n" | ForEach-Object { $_.TrimEnd("`r") }))) {
+        $lines.Insert($insertAt, $tailLine)
+        $insertAt++
+    }
+
+    return ($lines -join [Environment]::NewLine)
+}
+
+function Assert-LocalMultibaseKeysFromHml {
+    param(
+        [string] $Content,
+        [string] $HmlContent
+    )
+
+    $baseSections = [regex]::Matches($HmlContent, '(?m)^\s*\[(base:[^\]]+)\]\s*$') | ForEach-Object {
+        $_.Groups[1].Value
+    } | Select-Object -Unique
+
+    foreach ($sectionName in $baseSections) {
+        foreach ($key in (Get-IniDottedKeysInSection -Content $HmlContent -SectionName $sectionName)) {
+            $expected = Get-IniValue -Content $HmlContent -SectionName $sectionName -KeyName $key
+            if ([string]::IsNullOrWhiteSpace($expected)) {
+                continue
+            }
+
+            $actual = Get-IniValue -Content $Content -SectionName $sectionName -KeyName $key
+            if ([string]::IsNullOrWhiteSpace($actual)) {
+                throw "O config.ini gerado nao possui [$sectionName] $key (HML define valor nao vazio)."
+            }
+        }
+    }
+}
+
 function Merge-MultibaseFromHmlConfig {
     param(
         [string] $Content,
@@ -455,6 +700,22 @@ function Merge-MultibaseFromHmlConfig {
         if ($value) {
             $updatedContent = Set-IniValue -Content $updatedContent -SectionName "geral" -KeyName $key -Value $value
         }
+    }
+
+    $tail = Get-HmlMultibaseTailContent -HmlContent $hmlContent
+    if ($tail) {
+        $updatedContent = Remove-AllBaseIniSections -Content $updatedContent
+        $updatedContent = Remove-CommentedMultibaseExampleBlock -Content $updatedContent
+        if (Get-IniSectionBlock -Content $updatedContent -SectionName "telemetria") {
+            $updatedContent = Insert-TextBeforeIniSection -Content $updatedContent -SectionName "telemetria" -Text $tail
+        }
+        else {
+            if ($updatedContent -and -not $updatedContent.EndsWith([Environment]::NewLine)) {
+                $updatedContent += [Environment]::NewLine
+            }
+            $updatedContent += ([Environment]::NewLine + $tail)
+        }
+        return $updatedContent
     }
 
     $baseSections = [regex]::Matches($hmlContent, '(?m)^\s*\[(base:[^\]]+)\]\s*$') | ForEach-Object {
@@ -512,10 +773,15 @@ function Add-LocalConfigHeader {
         "# Configuracao local do NAPE (copia ajustada)",
         "# Base: config.ini.example da versao (estrutura e [mysql] 1G locais).",
         "# Overrides operacionais locais aplicados por NAPE_LOCAL (ver nape_local.config.json).",
-        "# Multi-base eProc: [geral] bases* e [base:*] do config.hml.ini (hosts, localizadores).",
+        "# Multi-base eProc: secoes [base:ef|cr|2g] copiadas do config.hml.ini (todos os campos de HML).",
         "# mysql.password e eproc_api login das bases extras ajustados ao nape-app-kv/local.",
         "# [eproc_api] cod_tipo_documento segue config.hml.ini da versao (nao o example).",
         "# [urls]/[credenciais]/[geral] CRCJud local: API HML, CA bundle, credenciais e sleep_obitos.",
+        "# [credenciais] renajud_client_id/secret: config.hml.ini da versao (override em nape_local.config.json).",
+        "# [credenciais] serp_jud_password: vazio local se o segredo cred-serp-jud-password ainda nao existir no KV.",
+        "# [credenciais] serp_jud_client_secret: sempre vazio no ajustado local. O segredo cred-serpjud-client-secret nao existe no nape-app-kv; sem secret, obitos usa o token do RENAJUD.",
+        "# [watcher] local: ambiente=app, ambientes=app; local_principal (sem Easy Auth) vem de nape_local.config.json.",
+        "# [atlas] ambiente=prd + [mysql_avipe_prd] alias do [mysql_avipe] (espelho PRD mantem origem_ambiente=prd).",
         ""
     ) -join [Environment]::NewLine
 
@@ -555,7 +821,16 @@ function Apply-LocalConfigOverrides {
     }
 
     $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "renajud" -Value (Get-LocalRenajudCredenciais -Config $Config)
-    $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "renajud_client_secret" -Value (Get-LocalRenajudClientSecret -Config $Config)
+
+    $renajudClientId = Get-LocalRenajudClientId -Config $Config -TargetPath $TargetPath
+    if ($renajudClientId) {
+        $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "renajud_client_id" -Value $renajudClientId
+    }
+
+    $renajudClientSecret = Get-LocalRenajudClientSecret -Config $Config -TargetPath $TargetPath
+    if ($null -ne $renajudClientSecret) {
+        $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "renajud_client_secret" -Value $renajudClientSecret
+    }
 
     $updatedContent = Set-IniValue -Content $updatedContent -SectionName "urls" -KeyName "crcjud_api" -Value (Get-LocalCrcjudApi -Config $Config)
     $updatedContent = Set-IniValue -Content $updatedContent -SectionName "urls" -KeyName "crcjud_api_ca_bundle" -Value (Get-LocalCrcjudCaBundleRelative -Config $Config)
@@ -564,12 +839,59 @@ function Apply-LocalConfigOverrides {
         $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "crcjud" -Value $crcjudCred
     }
 
+    $serpJudPassword = Get-LocalSerpJudPassword -Config $Config
+    if ($null -ne $serpJudPassword) {
+        $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "serp_jud_password" -Value $serpJudPassword
+    }
+
+    # O example/HML aponta kv:cred-serpjud-client-secret, que nao existe no nape-app-kv.
+    # Referencia kv: inexistente impede o painel de subir. Local fica vazio de proposito.
+    $updatedContent = Set-IniValue -Content $updatedContent -SectionName "credenciais" -KeyName "serp_jud_client_secret" -Value ""
+
     $updatedContent = Set-IniValue -Content $updatedContent -SectionName "geral" -KeyName "sleep_obitos_segundos" -Value (Get-LocalSleepObitosSegundos -Config $Config)
 
     $cpfConsulta = Get-LocalCpfConsultaUnica -Config $Config
     if ($cpfConsulta) {
         $updatedContent = Set-IniValue -Content $updatedContent -SectionName "geral" -KeyName "cpf_consulta_unica" -Value $cpfConsulta
     }
+
+    return $updatedContent
+}
+
+function Apply-LocalWatcherAppOnlyConfig {
+    param(
+        [string] $Content,
+        $Config = $null
+    )
+
+    # Copia ajustada: Watcher so consulta APP (mysql_avipe / avipebd). HML e PRD
+    # remoto nao sao alcancaveis na rede local; evita combo multiambiente enganoso no painel.
+    # Atlas usa origem logica prd no mesmo banco: telemetria do espelho PRD->APP mantem origem_ambiente=prd.
+    $updatedContent = $Content
+    foreach ($sectionName in @("mysql_avipe_hml", "mysql_avipe_prd", "azure_hml", "azure_prd")) {
+        if (Get-IniSectionBlock -Content $updatedContent -SectionName $sectionName) {
+            $updatedContent = Remove-IniSection -Content $updatedContent -SectionName $sectionName
+        }
+    }
+
+    $updatedContent = Set-IniValue -Content $updatedContent -SectionName "watcher" -KeyName "ambiente" -Value "app"
+    $updatedContent = Set-IniValue -Content $updatedContent -SectionName "watcher" -KeyName "ambientes" -Value "app"
+    $updatedContent = Set-IniValue -Content $updatedContent -SectionName "watcher" -KeyName "telemetria_mysql" -Value "true"
+
+    $principal = ""
+    if ($Config) {
+        $principal = Get-LocalWatcherPrincipal -Config $Config
+    }
+    if ($principal) {
+        $updatedContent = Set-IniValue -Content $updatedContent -SectionName "watcher" -KeyName "local_principal" -Value $principal
+    }
+
+    $prdMysqlComments = @(
+        "; Alias local do espelho PRD->APP: mesma conexao que [mysql_avipe].",
+        "; Permite ao Atlas filtrar origem_ambiente=prd sem apontar para MySQL remoto."
+    )
+    $updatedContent = Add-IniSectionClone -Content $updatedContent -FromSection "mysql_avipe" -ToSection "mysql_avipe_prd" -PreambleComments $prdMysqlComments
+    $updatedContent = Set-IniValue -Content $updatedContent -SectionName "atlas" -KeyName "ambiente" -Value "prd"
 
     return $updatedContent
 }
@@ -657,6 +979,8 @@ function Assert-LocalConfigStructure {
                     }
                 }
             }
+
+            Assert-LocalMultibaseKeysFromHml -Content $updatedContent -HmlContent $hmlContent
         }
     }
 
@@ -680,6 +1004,7 @@ function Ensure-LocalRuntimeConfig {
     $updatedContent = Merge-MultibaseFromHmlConfig -Content $updatedContent -TargetPath $TargetPath
     $updatedContent = Apply-LocalMultibaseKeyVaultAliases -Config $Config -Content $updatedContent
     $updatedContent = Apply-LocalMultibaseEprocApiOverrides -Config $Config -Content $updatedContent
+    $updatedContent = Apply-LocalWatcherAppOnlyConfig -Content $updatedContent -Config $Config
     $updatedContent = Assert-LocalConfigStructure -Content $updatedContent -TargetPath $TargetPath -Config $Config
 
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)

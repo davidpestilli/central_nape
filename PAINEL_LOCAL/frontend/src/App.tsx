@@ -13,6 +13,7 @@ import { BranchingTab } from "./components/tabs/BranchingTab";
 import { ConfigTab } from "./components/tabs/ConfigTab";
 import { MonitorTab } from "./components/tabs/MonitorTab";
 import { OtpTab } from "./components/tabs/OtpTab";
+import { EspelhoTab } from "./components/tabs/EspelhoTab";
 import { RotinaTab } from "./components/tabs/RotinaTab";
 import { RulesTab } from "./components/tabs/RulesTab";
 import type { AppTab } from "./constants/tabs";
@@ -36,8 +37,12 @@ function App() {
   const [branchReason, setBranchReason] = useState("");
   const [prTitle, setPrTitle] = useState("");
   const [prDescription, setPrDescription] = useState("");
+  const [prReviewers, setPrReviewers] = useState<string[]>([]);
+  const [defaultPrReviewers, setDefaultPrReviewers] = useState<string[]>([]);
   const [prTargetMain, setPrTargetMain] = useState(false);
   const [prTargetDev, setPrTargetDev] = useState(true);
+  const [prAdvancedMode, setPrAdvancedMode] = useState(false);
+  const [devHomologationConfirmed, setDevHomologationConfirmed] = useState(false);
   const [selectedBranchFiles, setSelectedBranchFiles] = useState<Record<string, boolean>>({});
   const [gitPat, setGitPat] = useState("");
   const [azureTenantId, setAzureTenantId] = useState("");
@@ -99,6 +104,32 @@ function App() {
       setBranchType(payload.branch_flow.branch_type || "feature");
       setBranchShortName(payload.branch_flow.branch_name || "");
       setBranchReason(payload.branch_flow.reason || "");
+      const reviewerDefaults = payload.branch_flow.default_pr_reviewers ?? [];
+      setDefaultPrReviewers(reviewerDefaults);
+      if (payload.branch_flow.status === "idle") {
+        setPrReviewers([...reviewerDefaults]);
+        setPrTitle("");
+        setPrDescription("");
+        setPrTargetMain(false);
+        setPrTargetDev(true);
+        setPrAdvancedMode(false);
+        setDevHomologationConfirmed(false);
+      } else {
+        setPrReviewers((current) => (current.length === 0 ? [...reviewerDefaults] : current));
+        const pkg = payload.branch_flow.pr_package;
+        const integrationTitle = payload.branch_flow.publication?.integration_pr?.title;
+        const titleFallback = pkg?.title ?? integrationTitle;
+        if (titleFallback) {
+          setPrTitle((current) => (current.trim() ? current : titleFallback));
+        }
+        if (pkg?.description !== undefined) {
+          setPrDescription((current) => (current.trim() ? current : pkg.description ?? ""));
+        }
+        if (pkg?.reviewers?.length) {
+          setPrReviewers((current) => (current.length === 0 ? [...pkg.reviewers!] : current));
+        }
+        setDevHomologationConfirmed(Boolean(payload.branch_flow.dev_homologation_confirmed));
+      }
       const nextSelection: Record<string, boolean> = {};
       for (const item of payload.branch_flow.candidate_files) {
         nextSelection[item.path] = payload.branch_flow.selected_files.some((selected) => selected.path === item.path);
@@ -121,6 +152,17 @@ function App() {
       const result = await executeAction(action, payload);
       setToast(result);
       await loadContext();
+    } catch (fetchError) {
+      const message =
+        fetchError instanceof Error
+          ? fetchError.message
+          : "Falha de rede ao chamar a central.";
+      setToast({
+        ok: false,
+        title: "Acao nao concluida",
+        summary: message,
+        output: "",
+      });
     } finally {
       setRunningAction(null);
     }
@@ -297,6 +339,13 @@ function App() {
     await handleAction("atualizar_diff_branch_local", branchSelectionPayload());
   }
 
+  async function handleUpdateBranchPlanning() {
+    await handleAction("atualizar_motivo_branch_local", {
+      reason: branchReason,
+      branch_name: branchShortName,
+    });
+  }
+
   async function handleSyncBranchWorkspace() {
     await handleAction("sincronizar_workspace_branch_local", branchSelectionPayload());
   }
@@ -312,20 +361,49 @@ function App() {
   }
 
   async function handleValidateBranch() {
-    await handleAction("validar_branch_local");
+    await handleAction("validar_branch_local", branchSelectionPayload());
   }
 
   async function handlePushBranch() {
     await handleAction("fazer_push_branch_local");
   }
 
-  async function handleCreatePullRequest() {
+  async function handleCreateIntegrationPullRequest() {
     await handleAction("criar_pull_request_branch_local", {
       pr_title: prTitle,
       pr_description: prDescription,
+      pr_advanced_mode: prAdvancedMode ? "true" : "false",
       pr_target_main: prTargetMain ? "true" : "false",
       pr_target_dev: prTargetDev ? "true" : "false",
+      pr_reviewers: JSON.stringify(prReviewers),
     });
+  }
+
+  async function handleRefreshPullRequestStatus() {
+    await handleAction("atualizar_status_pull_requests_branch_local");
+  }
+
+  async function handleDevHomologationChange(confirmed: boolean) {
+    setDevHomologationConfirmed(confirmed);
+    await handleAction("confirmar_homologacao_dev_branch_local", {
+      dev_homologation_confirmed: confirmed ? "true" : "false",
+    });
+  }
+
+  async function handleCreatePromotionPullRequest() {
+    await handleAction("criar_pull_request_promocao_branch_local", {
+      pr_title: prTitle,
+      pr_description: prDescription,
+      pr_reviewers: JSON.stringify(prReviewers),
+    });
+  }
+
+  function handleRemovePrReviewer(email: string) {
+    setPrReviewers((current) => current.filter((item) => item !== email));
+  }
+
+  function handleRestorePrReviewers() {
+    setPrReviewers([...defaultPrReviewers]);
   }
 
   async function handleCommitBranch() {
@@ -377,10 +455,17 @@ function App() {
     : monitorData?.worker_ok
       ? "warning"
       : "error";
+  const workerDegraded = Boolean(
+    monitorData?.worker_payload &&
+      typeof monitorData.worker_payload === "object" &&
+      ("degradado" in monitorData.worker_payload || "erro" in monitorData.worker_payload),
+  );
   const workerText = monitorData?.worker_payload?.executando
     ? "executando"
     : monitorData?.worker_ok
-      ? "sem execucao ativa"
+      ? workerDegraded
+        ? "painel ok, status AVIPE degradado"
+        : "sem execucao ativa"
       : "status indisponivel";
 
   return (
@@ -438,6 +523,7 @@ function App() {
               onCommitBranch={() => void handleCommitBranch()}
               onPushBranch={() => void handlePushBranch()}
               onRefreshBranchDiff={() => void handleRefreshBranchDiff()}
+              onUpdateBranchPlanning={() => void handleUpdateBranchPlanning()}
               onSyncBranchWorkspace={() => void handleSyncBranchWorkspace()}
               prTitle={prTitle}
               onPrTitleChange={setPrTitle}
@@ -447,12 +533,27 @@ function App() {
               onPrTargetMainChange={setPrTargetMain}
               prTargetDev={prTargetDev}
               onPrTargetDevChange={setPrTargetDev}
-              onCreatePullRequest={() => void handleCreatePullRequest()}
+              prAdvancedMode={prAdvancedMode}
+              onPrAdvancedModeChange={setPrAdvancedMode}
+              devHomologationConfirmed={devHomologationConfirmed}
+              onCreateIntegrationPullRequest={() => void handleCreateIntegrationPullRequest()}
+              onRefreshPullRequestStatus={() => void handleRefreshPullRequestStatus()}
+              onDevHomologationChange={(confirmed) => void handleDevHomologationChange(confirmed)}
+              onCreatePromotionPullRequest={() => void handleCreatePromotionPullRequest()}
+              prReviewers={prReviewers}
+              defaultPrReviewers={defaultPrReviewers}
+              onRemovePrReviewer={handleRemovePrReviewer}
+              onRestorePrReviewers={handleRestorePrReviewers}
             />
           ) : null}
 
           {activeTab === "monitoramento" ? (
-            <MonitorTab monitorData={monitorData} onRefresh={refreshMonitor} />
+            <MonitorTab
+              monitorData={monitorData}
+              onRefresh={refreshMonitor}
+              panelUrl={context.otp_url}
+              systemRunning={monitorData?.health_ok ?? false}
+            />
           ) : null}
 
           {activeTab === "regras" ? <RulesTab activeVersionId={context.version_id} /> : null}
@@ -460,6 +561,8 @@ function App() {
           {activeTab === "otp" ? (
             <OtpTab otpUrl={context.otp_url} runningAction={runningAction} onAction={handleAction} />
           ) : null}
+
+          {activeTab === "espelho" ? <EspelhoTab onTabChange={changeTab} /> : null}
 
           {activeTab === "configuracao" ? (
             <ConfigTab

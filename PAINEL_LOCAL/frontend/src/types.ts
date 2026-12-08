@@ -140,12 +140,32 @@ export interface BranchFlowVersionOption {
 }
 
 export interface BranchFlowPullRequest {
+  kind?: "integration" | "promotion" | "direct" | "legacy" | string;
+  source_branch?: string;
   target_branch: string;
   pull_request_id: number;
   web_url: string;
   title?: string;
   created_at?: string;
   reused_existing?: boolean;
+  azdo_status?: string;
+  completed_at?: string;
+}
+
+export interface BranchFlowPrPackage {
+  title?: string;
+  description?: string;
+  reviewers?: string[];
+}
+
+export interface BranchFlowPublication {
+  stage: "integrate" | "homologate" | "promote" | "done";
+  feature_branch?: string;
+  integration_pr?: BranchFlowPullRequest | null;
+  promotion_pr?: BranchFlowPullRequest | null;
+  integration_merge_completed?: boolean;
+  dev_homologation_confirmed?: boolean;
+  can_promote_to_main?: boolean;
 }
 
 export interface BranchFlowState {
@@ -173,6 +193,11 @@ export interface BranchFlowState {
   push_remote_url?: string;
   default_pr_reviewers?: string[];
   pull_requests?: BranchFlowPullRequest[];
+  pr_package?: BranchFlowPrPackage;
+  dev_homologation_confirmed?: boolean;
+  publication?: BranchFlowPublication;
+  /** Aviso quando o disco do workspace difere do ultimo commit registrado. */
+  workspace_commit_hint?: string;
 }
 
 export interface ActionFeedback {
@@ -371,4 +396,60 @@ export interface HomeContext {
   recreation_html: string;
   otp_url: string;
   health_url: string;
+}
+
+export interface SchemaDiffItem {
+  code: string;
+  object: string;
+  column?: string;
+  prd?: string;
+  app?: string;
+  hint?: string;
+}
+
+export interface EspelhoTableStats {
+  table: string;
+  rows_prd: number | null;
+  rows_downloaded: number | null;
+  distinct_nuprocesso: number | null;
+  rows_app: number | null;
+}
+
+export interface EspelhoState {
+  version: number;
+  phase: string;
+  run_id: string | null;
+  schema_ok: boolean | null;
+  fingerprint_prd: string | null;
+  fingerprint_last_apply: string | null;
+  fingerprint_desatualizado: boolean;
+  modo: "primeira_carga" | "diff_14d";
+  last_download_at: string | null;
+  last_apply_at: string | null;
+  error: string | null;
+  progress: string | null;
+  worker_parado: boolean | null;
+  worker_detalhe?: string;
+  lock_livre: boolean;
+  blocking: SchemaDiffItem[];
+  warnings: SchemaDiffItem[];
+  avisos: string[];
+  tables: EspelhoTableStats[];
+}
+
+export interface EspelhoLog {
+  ok: boolean;
+  run_id: string;
+  linhas: string[];
+  arquivo: string | null;
+}
+
+export interface EspelhoAcao {
+  ok: boolean;
+  erro?: string;
+  mensagem?: string;
+  run_id?: string;
+  exit_code?: number;
+  blocking?: SchemaDiffItem[];
+  warnings?: SchemaDiffItem[];
 }

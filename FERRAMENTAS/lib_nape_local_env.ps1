@@ -70,4 +70,21 @@ function Import-NapeLocalEnvironment {
             }
         }
     }
+
+    Import-NapeLocalWatcherDevPrincipal -Root $Root
+}
+
+function Import-NapeLocalWatcherDevPrincipal {
+    param([string] $Root)
+
+    $configPath = Join-Path $Root "nape_local.config.json"
+    if (-not (Test-Path -LiteralPath $configPath)) {
+        return
+    }
+
+    $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    $email = [string] $config.local_watcher_principal
+    if ($email -and $email.Contains("@")) {
+        [Environment]::SetEnvironmentVariable("WATCHER_DEV_PRINCIPAL", $email.Trim(), "Process")
+    }
 }
