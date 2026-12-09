@@ -1,5 +1,7 @@
 # NAPE_LOCAL
 
+**Wiki (GitHub):** [central_nape/wiki](https://github.com/davidpestilli/central_nape/wiki) — fonte versionada em [`docs/wiki/`](docs/wiki/). Publicar atualizações: `FERRAMENTAS\publicar_wiki.ps1`.
+
 Este diretorio e a base de governanca local do projeto NAPE no ambiente do TJSP.
 
 Hoje ele organiza:

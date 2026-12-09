@@ -1,0 +1,1 @@
+**Central NAPE** · governança local TJSP · [repositório](https://github.com/davidpestilli/central_nape) · [MEMORIA_GERAL.md](https://github.com/davidpestilli/central_nape/blob/main/MEMORIA_GERAL.md) · wiki versionada em `central_nape.wiki.git`

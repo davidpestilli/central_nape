@@ -1,3 +1,6 @@
+# clone local da wiki (repositório separado: central_nape.wiki.git)
+/.wiki/
+
 .env
 .env.*
 !.env.example
